@@ -987,9 +987,35 @@ describe("POST /api/v2/subscriptions/:sid/links", () => {
   });
 });
 
+describe.each(["POST", "PATCH"] as const)("%s link request body", (method) => {
+  it.each(["null", "[]", "false", "3", '"text"', "{"])("rejects %s without writing", async (body) => {
+    const subId = await insertSub("userA");
+    const updatedAt = "2025-01-01T00:00:00.000Z";
+    const lid = await insertLink(subId, { updatedAt });
+    const links = `/${subId}/links`;
+    const path = method === "PATCH" ? `${links}/${lid}` : links;
+    const response = await buildApp("userA").request(path, {
+      method, headers: { "Content-Type": "application/json" }, body,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ detail: { error: { code: "INVALID_INPUT" } } });
+    const rows = await db.select({ id: calendarLinks.id, updatedAt: calendarLinks.updatedAt })
+      .from(calendarLinks).where(eq(calendarLinks.subscriptionId, subId));
+    expect(rows).toEqual([{ id: lid, updatedAt }]);
+  });
+});
+
 // ── E4: PATCH /:sid/links/:lid ───────────────────────────────────────────────
 
 describe("PATCH /api/v2/subscriptions/:sid/links/:lid", () => {
+  it("accepts an empty object and preserves the link fields", async () => {
+    const subId = await insertSub("userA");
+    const lid = await insertLink(subId, { label: "original" });
+    const response = await buildApp("userA").request(`/${subId}/links/${lid}`, { ...jsonBody({}), method: "PATCH" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: lid, label: "original", formats: ["ics"] });
+  });
+
   it.each(["rotate", "delete"] as const)("reflects a concurrent %s before the update", async operation => {
     const subId = await insertSub("userA");
     const lid = await insertLink(subId);

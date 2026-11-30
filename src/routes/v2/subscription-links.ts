@@ -1,4 +1,5 @@
-import { Hono } from "hono";
+import { Hono, type HonoRequest } from "hono";
+import type { JSONValue } from "hono/utils/types";
 import { drizzle } from "drizzle-orm/d1";
 import { eq, and, desc, asc, sql, isNull } from "drizzle-orm";
 import {
@@ -16,6 +17,11 @@ import { personalSubscriptionMode } from "../../config/personal-subscription-mod
 
 /** Max length for a user-supplied link label. */
 const LABEL_MAX_LEN = 100;
+
+async function readLinkBody(req: HonoRequest) {
+  const body = await req.json<JSONValue>().catch(() => null);
+  return body !== null && typeof body === "object" && !Array.isArray(body) ? body : null;
+}
 
 interface OwnedSubscriptionScope {
   id: string;
@@ -118,12 +124,8 @@ app.post("/:sid/links", async (c) => {
     return errorResponse("PERSONAL_SUBSCRIPTION_MIGRATING", "个人课表正在维护，请稍后重试", 503);
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = (await c.req.json()) as Record<string, unknown>;
-  } catch {
-    return errorResponse("INVALID_INPUT", "无效的 JSON 请求体", 400);
-  }
+  const body = await readLinkBody(c.req);
+  if (!body) return errorResponse("INVALID_INPUT", "无效的 JSON 请求体", 400);
 
   // Optional label (≤ LABEL_MAX_LEN chars).
   let label: string | null = null;
@@ -219,12 +221,8 @@ app.patch("/:sid/links/:lid", async (c) => {
     return errorResponse("DEFAULT_LINK_IMMUTABLE", "默认链接不可修改", 403);
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = (await c.req.json()) as Record<string, unknown>;
-  } catch {
-    return errorResponse("INVALID_INPUT", "无效的 JSON 请求体", 400);
-  }
+  const body = await readLinkBody(c.req);
+  if (!body) return errorResponse("INVALID_INPUT", "无效的 JSON 请求体", 400);
 
   const updates: Partial<typeof calendarLinks.$inferInsert> = {};
 
