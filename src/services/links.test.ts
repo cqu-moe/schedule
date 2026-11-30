@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { LINK_FORMATS } from "../../shared/subscription";
-import { parseFormats, linkAllows } from "./links";
+import { parseFormats, linkAllows, toLinkSummary } from "./links";
 
 describe("parseFormats", () => {
   it("accepts a valid subset and returns it", () => {
@@ -28,6 +28,20 @@ describe("parseFormats", () => {
 });
 
 describe("linkAllows", () => {
+  it.each([
+    ["null", []],
+    ["{}", []],
+    ['"ics"', []],
+    ["invalid JSON", []],
+    ['["web",null,"future","ics"]', ["web", "ics"]],
+  ] as const)("projects stored %s consistently in summaries and permissions", (formats, expected) => {
+    const summary = toLinkSummary({ id: "link", token: "token", label: null, formats, isDefault: false, isActive: true });
+    expect(summary.formats).toEqual(expected);
+    expect(LINK_FORMATS.filter(fmt => linkAllows(formats, fmt))).toEqual(
+      LINK_FORMATS.filter(fmt => summary.formats.includes(fmt)),
+    );
+  });
+
   it("returns true when the JSON array contains the format", () => {
     expect(linkAllows(JSON.stringify(["ics", "web"]), "ics")).toBe(true);
     expect(linkAllows(JSON.stringify([...LINK_FORMATS]), "csv")).toBe(true);

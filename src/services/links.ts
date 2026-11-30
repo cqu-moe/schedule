@@ -3,6 +3,10 @@ import { CALENDAR_RESOURCE_NAMES } from "../../shared/calendar-resources";
 
 const LINK_FORMAT_SET: ReadonlySet<string> = new Set<string>(LINK_FORMATS);
 
+function isLinkFormat(value: unknown): value is LinkFormat {
+  return typeof value === "string" && LINK_FORMAT_SET.has(value);
+}
+
 /**
  * Build the canonical public URL for a calendar link.
  *
@@ -38,26 +42,29 @@ export function parseFormats(raw: unknown): LinkFormat[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new Error("INVALID_FORMATS");
   }
-  const seen = new Set<string>(raw as unknown[] as string[]);
-  for (const f of seen) {
-    if (!LINK_FORMAT_SET.has(f)) {
-      throw new Error("INVALID_FORMATS");
-    }
+  const formats = new Set<LinkFormat>();
+  for (const value of raw) {
+    if (!isLinkFormat(value)) throw new Error("INVALID_FORMATS");
+    formats.add(value);
   }
-  return [...seen] as LinkFormat[];
+  return [...formats];
 }
 
 /**
- * Return whether a stored formats JSON array (TEXT column) permits `fmt`.
- * Malformed JSON or non-array content yields `false` (deny by default).
+ * Stored rows may include retired or unknown values. Keep the recognized
+ * formats in their original order for permission checks and public summaries.
  */
-export function linkAllows(formatsJson: string, fmt: LinkFormat): boolean {
+function storedFormats(formatsJson: string): LinkFormat[] {
   try {
-    const parsed = JSON.parse(formatsJson) as unknown;
-    return Array.isArray(parsed) && parsed.includes(fmt);
+    const parsed: unknown = JSON.parse(formatsJson);
+    return Array.isArray(parsed) ? parsed.filter(isLinkFormat) : [];
   } catch {
-    return false;
+    return [];
   }
+}
+
+export function linkAllows(formatsJson: string, fmt: LinkFormat): boolean {
+  return storedFormats(formatsJson).includes(fmt);
 }
 
 /** Fields of a calendar_links row needed to build the public link summary. */
@@ -72,17 +79,11 @@ interface LinkSummaryRow {
 
 /** Serialize a calendar_links row into the public link summary shape. */
 export function toLinkSummary(link: LinkSummaryRow) {
-  let formats: string[];
-  try {
-    formats = JSON.parse(link.formats) as string[];
-  } catch {
-    formats = [];
-  }
   return {
     id: link.id,
     token: link.token,
     label: link.label,
-    formats,
+    formats: storedFormats(link.formats),
     is_default: link.isDefault,
     is_active: link.isActive,
   };
