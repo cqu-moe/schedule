@@ -1,18 +1,7 @@
 import { LINK_FORMATS, type LinkFormat } from "../../shared/subscription";
+import { CALENDAR_RESOURCE_NAMES } from "../../shared/calendar-resources";
 
 const LINK_FORMAT_SET: ReadonlySet<string> = new Set<string>(LINK_FORMATS);
-
-/** Default resource path for a calendar link when no explicit format is given. */
-const DEFAULT_CALENDAR_PATH = "calendar.ics";
-
-/** Map a {@link LinkFormat} to its public resource path under a token. */
-const FORMAT_PATHS: Record<LinkFormat, string> = {
-  ics: "calendar.ics",
-  origin_json: "origin.json",
-  data_json: "data.json",
-  csv: "data.csv",
-  web: "view.json",
-};
 
 /**
  * Build the canonical public URL for a calendar link.
@@ -32,7 +21,7 @@ export function buildCalendarUrl(
 ): string | null {
   if (!publicUrl) return null;
   const base = publicUrl.replace(/\/$/, "");
-  const path = format ? FORMAT_PATHS[format] : DEFAULT_CALENDAR_PATH;
+  const path = CALENDAR_RESOURCE_NAMES[format || "ics"];
   return `${base}/api/v2/calendar/${token}/${path}`;
 }
 

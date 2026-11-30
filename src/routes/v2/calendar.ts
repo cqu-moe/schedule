@@ -8,6 +8,7 @@ import {
   type Subscription,
 } from "../../db/schema";
 import type { LinkFormat, PersonalViewType } from "../../../shared/subscription";
+import { CALENDAR_RESOURCE_NAMES } from "../../../shared/calendar-resources";
 import type { Env } from "../../types";
 import { rateLimit } from "../../middleware/rate-limit";
 import { linkAllows } from "../../services/links";
@@ -250,7 +251,7 @@ async function deliverCalendar(
 // endpoint serves sensitive data needing instant revocation.
 
 // ── GET /:token/calendar.ics ─────────────────────────────────────────────────
-app.get("/:token/calendar.ics", rateLimit("UNAUTH_LIMITER"), async (c) => {
+app.get(`/:token/${CALENDAR_RESOURCE_NAMES.ics}`, rateLimit("UNAUTH_LIMITER"), async (c) => {
   return deliverCalendar(c, "ics", async (link) => new Response(link.icsContent ?? EMPTY_ICS, {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
@@ -261,7 +262,7 @@ app.get("/:token/calendar.ics", rateLimit("UNAUTH_LIMITER"), async (c) => {
 });
 
 // ── GET /:token/origin.json — raw courses + exams ────────────────────────────
-app.get("/:token/origin.json", rateLimit("UNAUTH_LIMITER"), async (c) => {
+app.get(`/:token/${CALENDAR_RESOURCE_NAMES.origin_json}`, rateLimit("UNAUTH_LIMITER"), async (c) => {
   return deliverCalendar(c, "origin_json", async (link) => {
     const parsed = parseLinkJson(link);
     if (!parsed) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);
@@ -279,7 +280,7 @@ app.get("/:token/origin.json", rateLimit("UNAUTH_LIMITER"), async (c) => {
 });
 
 // ── GET /:token/data.json — formatted events + metadata ──────────────────────
-app.get("/:token/data.json", rateLimit("UNAUTH_LIMITER"), async (c) => {
+app.get(`/:token/${CALENDAR_RESOURCE_NAMES.data_json}`, rateLimit("UNAUTH_LIMITER"), async (c) => {
   return deliverCalendar(c, "data_json", async (link) => {
     const data = buildCalendarData(link);
     if (!data) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);
@@ -297,7 +298,7 @@ app.get("/:token/data.json", rateLimit("UNAUTH_LIMITER"), async (c) => {
 });
 
 // ── GET /:token/data.csv ─────────────────────────────────────────────────────
-app.get("/:token/data.csv", rateLimit("UNAUTH_LIMITER"), async (c) => {
+app.get(`/:token/${CALENDAR_RESOURCE_NAMES.csv}`, rateLimit("UNAUTH_LIMITER"), async (c) => {
   return deliverCalendar(c, "csv", async (link) => {
     const parsed = parseLinkJson(link);
     if (!parsed) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);
@@ -318,7 +319,7 @@ app.get("/:token/data.csv", rateLimit("UNAUTH_LIMITER"), async (c) => {
 
 // ── GET /:token/view.json — read-only web view data (gated on "web") ─────────
 //  载荷与 data.json 同由 buildCalendarData 生成；此处只差权限门与响应头。
-app.get("/:token/view.json", rateLimit("UNAUTH_LIMITER"), async (c) => {
+app.get(`/:token/${CALENDAR_RESOURCE_NAMES.web}`, rateLimit("UNAUTH_LIMITER"), async (c) => {
   return deliverCalendar(c, "web", async (link) => {
     const data = buildCalendarData(link);
     if (!data) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);

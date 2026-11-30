@@ -1,12 +1,5 @@
 import type { LinkFormat } from '@/types/api'
-
-const SUFFIX: Record<LinkFormat, string> = {
-  ics: '/api/v2/calendar/{t}/calendar.ics',
-  origin_json: '/api/v2/calendar/{t}/origin.json',
-  data_json: '/api/v2/calendar/{t}/data.json',
-  csv: '/api/v2/calendar/{t}/data.csv',
-  web: '/view/{t}',
-}
+import { CALENDAR_RESOURCE_NAMES } from '../../../shared/calendar-resources'
 
 /**
  * Build a public URL for a calendar link token + format.
@@ -24,6 +17,6 @@ export function buildLinkUrl(
   format: LinkFormat,
 ): string {
   const base = publicUrl.replace(/\/+$/, '')
-  const path = SUFFIX[format].replace('{t}', token)
-  return `${base}${path}`
+  const path = format === 'web' ? '/view/{t}' : `/api/v2/calendar/{t}/${CALENDAR_RESOURCE_NAMES[format]}`
+  return base + path.replace('{t}', token)
 }
