@@ -1,9 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { applyD1Migrations, env } from "cloudflare:test"
-import type { ScheduleSyncMessage } from "../cron/schedule-sync"
+import type { ScheduleSyncMessage } from "../types/queues"
 import type { Env } from "../types"
 import type { DirectoryArgs, DirectoryRecipe, DirectoryResult } from "./external-directory-contract"
-import type { ExternalSearchResult } from "./external-search"
+import type { ExternalSearchResult } from "./external-search-contract"
 import { searchExternal } from "./external-search"
 import {
   cacheDirectoryCourse,

@@ -1,7 +1,4 @@
 import * as oauth from "oauth4webapi";
-import { getCookie } from "hono/cookie";
-import type { SessionEnv } from "../middleware/session";
-import type { Context } from "hono";
 import type { Env } from "../types";
 import type { VerifiedSession, CalendarCaps } from "./auth-rpc";
 
@@ -80,41 +77,40 @@ export async function authority(env: Env, credentials: Credentials): Promise<Ver
   if (!calendarCaps(caps?.calendar) || !["pending", "active", "revoked", "deleting", "unbound"].includes(String(status.cquBindStatus))) throw new Error("Missing application authority");
   return { user: credentials.user, caps: { calendar: caps.calendar }, cquBindStatus: status.cquBindStatus as VerifiedSession["cquBindStatus"] };
 }
-export async function resolveApplicationSession(c: Context<SessionEnv>): Promise<VerifiedSession | null> {
-  const token = getCookie(c, SESSION_COOKIE);
+export async function resolveApplicationSession(env: Env, token: string | undefined): Promise<VerifiedSession | null> {
   if (!token) return null;
   const hash = await tokenHash(token);
-  const row = await c.env.DB.prepare("SELECT payload, expires_at, revision FROM application_session WHERE token_hash = ?").bind(hash).first<{ payload: string; expires_at: number; revision: number }>();
+  const row = await env.DB.prepare("SELECT payload, expires_at, revision FROM application_session WHERE token_hash = ?").bind(hash).first<{ payload: string; expires_at: number; revision: number }>();
   if (!row || row.expires_at <= Date.now()) return null;
-  let credentials = await unseal<Credentials>(c.env, row.payload);
+  let credentials = await unseal<Credentials>(env, row.payload);
   if (credentials.accessExpiresAt <= Date.now() + 30000) {
     if (!credentials.refreshToken) return null;
-    const lease = await c.env.DB.prepare("UPDATE application_session SET refresh_until = ?, revision = revision + 1 WHERE token_hash = ? AND revision = ? AND refresh_until <= ? AND expires_at > ? RETURNING revision")
+    const lease = await env.DB.prepare("UPDATE application_session SET refresh_until = ?, revision = revision + 1 WHERE token_hash = ? AND revision = ? AND refresh_until <= ? AND expires_at > ? RETURNING revision")
       .bind(Date.now()+15000, hash, row.revision, Date.now(), Date.now()).first<{ revision: number }>();
     // A concurrent request must not rotate the same refresh token or erase the winner.
     if (!lease) throw new Error("Session refresh in progress");
     try {
-      const { as, client, clientAuth } = oauthConfiguration(c.env);
-      const response = await oauth.refreshTokenGrantRequest(as, client, clientAuth, credentials.refreshToken, oauthRequestOptions(c.env));
+      const { as, client, clientAuth } = oauthConfiguration(env);
+      const response = await oauth.refreshTokenGrantRequest(as, client, clientAuth, credentials.refreshToken, oauthRequestOptions(env));
       const tokens = await oauth.processRefreshTokenResponse(as, client, response);
       if (tokens.id_token) {
-        await oauth.validateApplicationLevelSignature(as, response, oauthRequestOptions(c.env));
+        await oauth.validateApplicationLevelSignature(as, response, oauthRequestOptions(env));
         if (oauth.getValidatedIdTokenClaims(tokens)?.sub !== credentials.sub) throw new Error("Refresh subject mismatch");
       }
       if (tokens.token_type.toLowerCase() !== "bearer" || !tokens.expires_in || tokens.expires_in <= 0) throw new Error("Invalid token response");
       credentials = { ...credentials, accessToken: tokens.access_token, refreshToken: tokens.refresh_token ?? credentials.refreshToken, accessExpiresAt: Date.now()+tokens.expires_in*1000 };
-      const saved = await c.env.DB.prepare("UPDATE application_session SET payload = ?, revision = revision + 1, refresh_until = 0 WHERE token_hash = ? AND revision = ? RETURNING revision")
-        .bind(await seal(c.env, credentials), hash, lease.revision).first();
+      const saved = await env.DB.prepare("UPDATE application_session SET payload = ?, revision = revision + 1, refresh_until = 0 WHERE token_hash = ? AND revision = ? RETURNING revision")
+        .bind(await seal(env, credentials), hash, lease.revision).first();
       if (!saved) return null; // Local logout wins over an in-flight refresh.
     } catch (error) {
       if (error instanceof oauth.ResponseBodyError && error.error === "invalid_grant") {
-        await c.env.DB.prepare("DELETE FROM application_session WHERE token_hash = ? AND revision = ?").bind(hash, lease.revision).run();
+        await env.DB.prepare("DELETE FROM application_session WHERE token_hash = ? AND revision = ?").bind(hash, lease.revision).run();
         return null;
       }
       throw error;
     }
   }
-  const result = await authority(c.env, credentials);
-  if (!result) await c.env.DB.prepare("DELETE FROM application_session WHERE token_hash = ?").bind(hash).run();
+  const result = await authority(env, credentials);
+  if (!result) await env.DB.prepare("DELETE FROM application_session WHERE token_hash = ?").bind(hash).run();
   return result;
 }

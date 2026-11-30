@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import type { ExternalSearchResult } from "./external-search";
+import type { ExternalSearchResult } from "./external-search-contract";
 import { EntitlementError } from "../middleware/entitlements";
 
 type Search = Exclude<ExternalSearchResult, { sourceType: "department" }>;

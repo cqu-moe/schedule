@@ -1,3 +1,4 @@
+import type { ScheduleSyncMessage } from "../types/queues";
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { env, applyD1Migrations } from "cloudflare:test";
 import { drizzle } from "drizzle-orm/d1";
@@ -6,7 +7,6 @@ import { subscriptions, calendarLinks } from "../db/schema";
 import {
   enqueueScheduleSync,
   processScheduleSyncBatch,
-  type ScheduleSyncMessage,
 } from "./schedule-sync";
 import * as harvestModule from "../services/cqu-harvest";
 import { HarvestError } from "../services/cqu-harvest";

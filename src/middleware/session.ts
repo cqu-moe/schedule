@@ -1,4 +1,5 @@
-import { resolveApplicationSession } from "../services/application-session";
+import { getCookie } from "hono/cookie";
+import { resolveApplicationSession, SESSION_COOKIE } from "../services/application-session";
 import type { Context, Next } from "hono";
 import { errorResponse } from "../utils/error";
 import type { Env } from "../types";
@@ -45,7 +46,7 @@ export const CAPS_TTL = 600;
 export async function sessionMiddleware(c: Context<SessionEnv>, next: Next) {
   c.header("Cache-Control", "no-store");
   let sess;
-  try { sess = await resolveApplicationSession(c); }
+  try { sess = await resolveApplicationSession(c.env, getCookie(c, SESSION_COOKIE)); }
   catch { return errorResponse("AUTH_UNAVAILABLE", "认证服务暂不可用，请稍后重试", 503); }
   if (!sess) return errorResponse("UNAUTHORIZED", "未登录", 401);
 

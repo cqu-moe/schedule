@@ -44,22 +44,6 @@ export interface ScheduleDiff {
   total: number;
 }
 
-export interface RenderedScheduleEmail {
-  subject: string;
-  html: string;
-  text: string;
-}
-
-export interface ScheduleNotificationMessageV1 {
-  version: 1;
-  notificationId: string;
-  userId: string;
-  subject: string;
-  html: string;
-  text: string;
-  createdAt: string;
-}
-
 export function parseScheduleSnapshot(value: string | null): ScheduleSnapshot | null {
   if (!value) return null;
   try {
@@ -371,8 +355,6 @@ export function diffFutureSchedule(
   ));
   return { courses, exams, total: courses.length + exams.length };
 }
-
-export { renderScheduleChangeEmail, createScheduleNotificationMessages } from "./schedule-email";
 
 export async function createNotificationId(
   userId: string,

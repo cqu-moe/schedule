@@ -7,7 +7,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Env } from "../types";
 import { calendarLinks, subscriptions, type Subscription, type ExternalSourceType } from "../db/schema";
 import type { CalendarCaps } from "./auth-rpc";
-import type { ScheduleSyncMessage } from "../cron/schedule-sync";
+import type { ScheduleSyncMessage } from "../types/queues";
 import { buildExternalCaptureResult, ExternalCaptureError } from "./external-capture";
 import { markSyncError, markSyncRetrying, expireInterruptedRun, type PublicSyncFailure } from "./sync-status";
 import { captureScheduleSyncTerminal } from "../lib/sync-telemetry";

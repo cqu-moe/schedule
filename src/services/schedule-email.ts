@@ -1,4 +1,12 @@
-import type { RenderedScheduleEmail, ScheduleChange, ScheduleDatePair, ScheduleDetails, ScheduleDiff } from "./schedule-notifications";
+import type { ScheduleChange, ScheduleDatePair, ScheduleDetails, ScheduleDiff } from "./schedule-notifications";
+
+import type { ScheduleNotificationMessageV1 } from "../types/queues";
+
+interface RenderedScheduleEmail {
+  subject: string;
+  html: string;
+  text: string;
+}
 
 // Hex equivalents of frontend/src/assets/styles/globals.css, for email clients without CSS variables/OKLCH.
 const FONT = "system-ui,-apple-system,'PingFang SC','Microsoft YaHei','Noto Sans SC',sans-serif";
@@ -181,7 +189,7 @@ export function createScheduleNotificationMessages(
   syncedAt: Date,
   userId: string,
   notificationId: string,
-): import("./schedule-notifications").ScheduleNotificationMessageV1[] {
+): ScheduleNotificationMessageV1[] {
   type Entry = { section: "courses" | "exams"; change: ScheduleChange };
   const pending: Entry[] = [
     ...diff.courses.map((change) => ({ section: "courses" as const, change })),

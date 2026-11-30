@@ -1,6 +1,6 @@
 import type { Env } from "../types";
-import type { ScheduleSyncMessage } from "../cron/schedule-sync";
-import type { ExternalSearchArgs, ExternalSearchResult, ExternalDepartment } from "./external-search";
+import type { ScheduleSyncMessage } from "../types/queues";
+import type { ExternalSearchArgs, ExternalSearchResult, ExternalDepartment } from "./external-search-contract";
 import { DIRECTORY_CATALOGS, parseDirectoryResult, type DirectoryItem, type DirectoryRecipe } from "./external-directory-contract";
 
 const WEEK = 7 * 24 * 60 * 60_000;

@@ -13,7 +13,7 @@ vi.mock("../config/external-availability", async (importOriginal) => {
 });
 
 const { processScheduleSyncBatch, enqueueScheduleSync } = await import("./schedule-sync");
-type ScheduleSyncMessage = import("./schedule-sync").ScheduleSyncMessage;
+import type { ScheduleSyncMessage } from "../types/queues";
 const harvestModule = await import("../services/cqu-harvest");
 import type { Env } from "../types";
 

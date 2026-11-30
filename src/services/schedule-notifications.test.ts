@@ -1,9 +1,8 @@
+import { renderScheduleChangeEmail, createScheduleNotificationMessages } from "./schedule-email";
 import { describe, expect, it } from "vitest";
 import {
   diffFutureSchedule,
   normalizeSchedule,
-  renderScheduleChangeEmail,
-  createScheduleNotificationMessages,
 } from "./schedule-notifications";
 import type { PersonalScheduleData } from "./sync";
 

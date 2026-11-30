@@ -1,3 +1,5 @@
+import type { ScheduleSyncMessage, ScheduleNotificationMessageV1 } from "../types/queues";
+import { createScheduleNotificationMessages } from "../services/schedule-email";
 import { externalAvailability } from "../config/external-availability";
 import { checkExternalTerms, processExternalTermCheck } from "../services/external-term";
 import { processExternalSyncMessage } from "../services/external-sync";
@@ -45,6 +47,7 @@ import {
 } from "../services/sync-status";
 import { captureScheduleException } from "../lib/posthog";
 import {
+  type ScheduleSyncTerminal,
   captureScheduleSyncStarted,
   captureScheduleSyncTerminal,
 } from "../lib/sync-telemetry";
@@ -55,8 +58,6 @@ import {
   hashSchedule,
   normalizeSchedule,
   parseScheduleSnapshot,
-  createScheduleNotificationMessages,
-  type ScheduleNotificationMessageV1,
 } from "../services/schedule-notifications";
 import { dispatchPendingPersonalSetups } from "../services/personal-setup-dispatch";
 import { personalSubscriptionMode } from "../config/personal-subscription-mode";
@@ -67,26 +68,6 @@ import {
   externalAutomaticInterval,
   requiresUserActionAfterSyncFailure,
 } from "../services/external-automatic-scheduling";
-
-/** Queue message: one subscription to sync for a given auth user. */
-export interface ScheduleSyncMessage {
-  purpose?: "external_term_check" | "external_directory";
-  subscriptionId: string;
-  userId: string;
-  sourceVersion?: number;
-  targetRevision?: number;
-  /**
-   * What enqueued this message. `"cron"` messages are re-checked for due-ness in
-   * the consumer — the producer spreads each due batch over
-   * {@link SYNC_SPREAD_SECONDS} (> the 15min cron period), so intervening cron runs
-   * re-enqueue subscriptions whose delayed message has not executed yet.
-   * `"manual"` (user refresh), `"initial"` (just-created subscription), and
-   * legacy/undefined always sync, bypassing the due re-check.
-   */
-  trigger?: "cron" | "manual" | "initial" | "admin";
-  /** Identifies this attempt so delayed/stale queue messages cannot overwrite a newer run. */
-  runId?: string;
-}
 
 /** Default sync interval (minutes) when caps are missing/unparseable. */
 const DEFAULT_SYNC_INTERVAL_MINUTES = 1440;
@@ -102,22 +83,11 @@ const DEFAULT_SYNC_INTERVAL_MINUTES = 1440;
 const SYNC_SPREAD_SECONDS = 900;
 const SYNC_RETRY_DELAYS_SECONDS = [30, 120, 300] as const;
 
-type SyncTerminal = {
-  subscriptionId: string;
-  userId: string;
-  runId: string;
-  trigger: NonNullable<ScheduleSyncMessage["trigger"]>;
-  requestedAt?: number;
-  executionStartedAt?: number;
-  deliveryAttempt?: number;
-  sessionRecoveryAttempts?: number;
-};
-
 async function markTerminalError(
   db: ReturnType<typeof drizzle>,
   env: Env,
   lifecycle: ExecutionContext | undefined,
-  terminal: SyncTerminal,
+  terminal: ScheduleSyncTerminal,
   failure: PublicSyncFailure,
 ): Promise<boolean> {
   const won = await markSyncError(db, terminal.subscriptionId, terminal.runId, failure);
@@ -129,7 +99,7 @@ async function markTerminalSuccess(
   db: ReturnType<typeof drizzle>,
   env: Env,
   lifecycle: ExecutionContext | undefined,
-  terminal: SyncTerminal,
+  terminal: ScheduleSyncTerminal,
 ): Promise<boolean> {
   const won = await markSyncSuccess(db, terminal.subscriptionId, terminal.runId);
   if (won) captureScheduleSyncTerminal(env, lifecycle, terminal, "success");
@@ -483,7 +453,7 @@ export async function processScheduleSyncBatch(
       let runFirstRequestedAt = Number.NaN;
       let executionStartedAt: number | undefined;
       let sessionRecoveryAttempts: number | undefined;
-      const terminal = (targetId: string): SyncTerminal | null => runId ? {
+      const terminal = (targetId: string): ScheduleSyncTerminal | null => runId ? {
         subscriptionId: targetId,
         userId,
         runId,

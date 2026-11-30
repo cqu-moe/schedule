@@ -119,7 +119,7 @@ export interface AuthService {
     targetId: string; targetName: string; expectedSessionId?: string;
     courseId?: string; courseName?: string; deadlineAt?: number;
   }): Promise<unknown>;
-  cquExternalSearch?(args: import("./external-search").ExternalSearchArgs): Promise<import("./external-search").ExternalSearchResult | { error: string }>;
+  cquExternalSearch?(args: import("./external-search-contract").ExternalSearchArgs): Promise<import("./external-search-contract").ExternalSearchResult | { error: string }>;
   cquExternalDirectory?(args: import("./external-directory-contract").DirectoryArgs): Promise<import("./external-directory-contract").DirectoryResult | { error: string }>;
   /** Legacy RPC shape retained for existing fixtures/dev services; browser requests
    * authenticate through the application session and native OAuth introspection. */

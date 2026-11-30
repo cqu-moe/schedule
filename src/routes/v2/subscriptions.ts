@@ -27,7 +27,7 @@ import { externalUnavailableResponse } from "../../config/external-availability"
 import { generateUniqueToken, linkTokenExists } from "../../utils/token";
 import { parseFormats, buildCalendarUrl } from "../../services/links";
 import { CHINA_TZ_OFFSET_MS } from "../../utils/time";
-import type { ScheduleSyncMessage } from "../../cron/schedule-sync";
+import type { ScheduleSyncMessage } from "../../types/queues";
 import { markSyncError, queueSyncRuns } from "../../services/sync-status";
 import {
   getPersonalSetup,
