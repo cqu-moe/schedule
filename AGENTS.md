@@ -1,5 +1,7 @@
 # Project Notes
 
+业务与模块归属见 [架构地图](docs/architecture.md)。跨模块重构时更新[治理进度与任务池](docs/architecture-progress.md)，并运行根类型检查。
+
 ## Agent skills
 
 - 前端 HTML、CSS 与客户端交互遵守 `frontend/AGENTS.md` 的 Modern Web Guidance 流程。

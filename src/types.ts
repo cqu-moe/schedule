@@ -1,5 +1,4 @@
-import type { ScheduleSyncMessage } from "./cron/schedule-sync";
-import type { ScheduleNotificationMessageV1 } from "./services/schedule-notifications";
+import type { ScheduleSyncMessage, ScheduleNotificationMessageV1 } from "./types/queues";
 
 export interface Env {
   // Static Assets

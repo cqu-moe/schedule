@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { businessIdentity } from "../../test-utils/business-identity";
 import type { SessionEnv } from "../../middleware/session";
 import type { Env } from "../../types";
-import type { ExternalSearchArgs, ExternalSearchResult } from "../../services/external-search";
+import type { ExternalSearchArgs, ExternalSearchResult } from "../../services/external-search-contract";
 import worker from "../../index";
 import external from "./external";
 import subscriptions from "./subscriptions";

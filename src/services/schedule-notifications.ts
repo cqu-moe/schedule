@@ -1,6 +1,4 @@
-import { TIME_SLOTS, type CourseEntry, type ExamEntry } from "./cqu-api";
-import type { PersonalScheduleData } from "./sync";
-import { calculateCourseEventTime } from "../utils/time";
+import { courseTimes, type CourseEntry, type ExamEntry, type PersonalScheduleData } from "../domain/schedule";
 
 export interface ScheduleSnapshot {
   version: 1;
@@ -42,22 +40,6 @@ export interface ScheduleDiff {
   courses: ScheduleChange[];
   exams: ScheduleChange[];
   total: number;
-}
-
-export interface RenderedScheduleEmail {
-  subject: string;
-  html: string;
-  text: string;
-}
-
-export interface ScheduleNotificationMessageV1 {
-  version: 1;
-  notificationId: string;
-  userId: string;
-  subject: string;
-  html: string;
-  text: string;
-  createdAt: string;
 }
 
 export function parseScheduleSnapshot(value: string | null): ScheduleSnapshot | null {
@@ -177,23 +159,7 @@ function courseOccurrences(snapshot: ScheduleSnapshot): Occurrence[] {
   if (Number.isNaN(termStart.getTime())) return [];
   const out: Occurrence[] = [];
   for (const item of snapshot.courses) {
-    if (
-      item.start_session < 1 || item.start_session > TIME_SLOTS.length ||
-      item.end_session < 1 || item.end_session > TIME_SLOTS.length
-    ) continue;
-    for (const week of item.weeks) {
-      const start = calculateCourseEventTime(
-        termStart,
-        week,
-        item.day_of_week,
-        TIME_SLOTS[item.start_session - 1][0],
-      );
-      const end = calculateCourseEventTime(
-        termStart,
-        week,
-        item.day_of_week,
-        TIME_SLOTS[item.end_session - 1][1],
-      );
+    for (const { week, start, end } of courseTimes(termStart, item)) {
       const location = courseLocation(item);
       const lecturer = item.lecturer || "教师待定";
       const detail = `${location} · ${lecturer}${item.experiment_name ? ` · ${item.experiment_name}` : ""}`;
@@ -371,8 +337,6 @@ export function diffFutureSchedule(
   ));
   return { courses, exams, total: courses.length + exams.length };
 }
-
-export { renderScheduleChangeEmail, createScheduleNotificationMessages } from "./schedule-email";
 
 export async function createNotificationId(
   userId: string,

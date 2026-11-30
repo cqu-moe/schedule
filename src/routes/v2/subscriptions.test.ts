@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { env } from "cloudflare:test";
+import { env, applyD1Migrations } from "cloudflare:test";
 import { Hono } from "hono";
 import { drizzle } from "drizzle-orm/d1";
 import { eq } from "drizzle-orm";
@@ -7,9 +7,8 @@ import {
   subscriptions,
   calendarLinks,
   personalSubscriptionSetup,
-  PERSONAL_VIEW_TYPES,
-  LINK_FORMATS,
 } from "../../db/schema";
+import { PERSONAL_VIEW_TYPES, LINK_FORMATS } from "../../../shared/subscription";
 import type { SessionEnv } from "../../middleware/session";
 import { businessIdentity as sessionMiddleware } from "../../test-utils/business-identity";
 import type {
@@ -18,9 +17,10 @@ import type {
   CquBindStatus,
   VerifiedSession,
 } from "../../services/auth-rpc";
-import type { DefaultSubscriptionsResponse } from "../../services/personal-subscription-setup";
+import type { DefaultSubscriptionsResponse } from "../../../shared/personal-setup";
 import * as telemetry from "../../lib/posthog";
 import subscriptionsV2 from "./subscriptions";
+import calendarV2 from "./calendar";
 
 // ── caps presets ─────────────────────────────────────────────────────────────
 
@@ -81,7 +81,7 @@ function buildApp(
   };
   return {
     send,
-    request(path: string, init?: RequestInit) {
+    request(path: string | Request, init?: RequestInit) {
       return app.request(path, init, testEnv);
     },
   };
@@ -103,103 +103,10 @@ const VALID_CREATE = {
 
 const db = drizzle(env.DB);
 
-// ── DB setup (real D1 from cloudflare:test) ──────────────────────────────────
+// ── DB setup ──────────────────────────────────────────────────────────────────
 
 beforeAll(async () => {
-  // Drop legacy tables (other test files create `users`/old subscriptions).
-  await env.DB.prepare("DROP TABLE IF EXISTS personal_subscription_setup").run();
-  await env.DB.prepare("DROP TABLE IF EXISTS calendar_links").run();
-  await env.DB.prepare("DROP TABLE IF EXISTS personal_subscription_views").run();
-  await env.DB.prepare("DROP TABLE IF EXISTS subscriptions").run();
-
-  await env.DB.prepare(
-    `CREATE TABLE subscriptions (
-      source_course_id text, source_course_name text, reselection_requested_at text,
-      source_version integer NOT NULL DEFAULT 0,
-      external_state text NOT NULL DEFAULT 'active',
-      target_revision integer NOT NULL DEFAULT 0,
-      import_quality text,
-      skipped_count integer NOT NULL DEFAULT 0,
-      id text PRIMARY KEY NOT NULL,
-      user_id text NOT NULL,
-      source_type text NOT NULL,
-      source_id text NOT NULL,
-      source_name text NOT NULL,
-      session_id text,
-      session_name text,
-      semester_start text,
-      is_personal integer NOT NULL DEFAULT 0,
-      is_active integer NOT NULL DEFAULT 1,
-      ics_content text,
-      courses_json text,
-      exams_json text,
-      last_synced_at text,
-      sync_status text NOT NULL DEFAULT 'idle',
-      sync_run_id text,
-      sync_trigger text,
-      sync_requested_at text,
-      sync_started_at text,
-      sync_finished_at text,
-      sync_error_code text,
-      sync_error_message text,
-      session_recovery_attempts integer NOT NULL DEFAULT 0,
-      manual_refresh_at text,
-      created_at text NOT NULL,
-      updated_at text NOT NULL
-    )`,
-  ).run();
-  await env.DB.prepare(
-    `CREATE UNIQUE INDEX uq_user_source_session ON subscriptions (user_id, source_type, source_id, session_id)`,
-  ).run();
-  // Partial unique index mirroring migrations 0004→0005: enforces personal-subscription
-  // uniqueness by (user, type, source) for the personal source types, regardless of
-  // session_id (which first sync overwrites to the current semester).
-  await env.DB.prepare(
-    `CREATE UNIQUE INDEX uq_user_source_personal ON subscriptions (user_id, source_type, source_id) WHERE source_type IN ('personal_all', 'personal_courses', 'personal_exams')`,
-  ).run();
-  await env.DB.prepare(
-    `CREATE INDEX idx_subscriptions_user_id ON subscriptions (user_id)`,
-  ).run();
-  await env.DB.prepare(
-    `CREATE UNIQUE INDEX uq_personal_subscription_user ON subscriptions (user_id) WHERE source_type='personal'`,
-  ).run();
-
-  await env.DB.prepare(`CREATE TABLE personal_subscription_views (
-    id text PRIMARY KEY NOT NULL,
-    subscription_id text NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
-    source_type text NOT NULL,
-    source_name text NOT NULL,
-    created_at text NOT NULL,
-    UNIQUE(subscription_id, source_type)
-  )`).run();
-  await env.DB.prepare(
-    `CREATE TABLE calendar_links (
-      id text PRIMARY KEY NOT NULL,
-      subscription_id text NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
-      token text NOT NULL,
-      label text,
-      formats text NOT NULL,
-      personal_view_type text,
-      is_default integer NOT NULL DEFAULT 0,
-      is_active integer NOT NULL DEFAULT 1,
-      created_at text NOT NULL,
-      updated_at text NOT NULL
-    )`,
-  ).run();
-  await env.DB.prepare(
-    `CREATE UNIQUE INDEX calendar_links_token_unique ON calendar_links (token)`,
-  ).run();
-  await env.DB.prepare(
-    `CREATE INDEX idx_calendar_links_subscription_id ON calendar_links (subscription_id)`,
-  ).run();
-  await env.DB.prepare(`CREATE TABLE personal_subscription_setup (
-    user_id TEXT PRIMARY KEY NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('created','existing')),
-    subscription_ids TEXT NOT NULL DEFAULT '[]', run_id TEXT,
-    dispatch_status TEXT NOT NULL CHECK (dispatch_status IN ('pending','sending','sent','failed')),
-    lease_token TEXT, lease_until INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-  )`).run();
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
 });
 
 beforeEach(async () => {
@@ -852,6 +759,18 @@ describe("DELETE /api/v2/subscriptions/:sid", () => {
 // ── E2: GET /:sid/links and /:sid/links/:lid ─────────────────────────────────
 
 describe("GET /api/v2/subscriptions/:sid/links", () => {
+  it("rejects a canonical id without its all view before creating a link", async () => {
+    const subId = await insertSub("userA", { sourceType: "personal" });
+    const app = buildApp("userA", FULL_CAPS, "active", env.DB, "enabled");
+    const path = `/${subId}/links`;
+    expect((await app.request(`/${subId}`)).status).toBe(404);
+    const create = await app.request(path, jsonBody({ formats: ["ics"] }));
+    expect(create.status).toBe(404);
+    expect(await create.json()).toMatchObject({ detail: { error: { code: "NOT_FOUND" } } });
+    expect((await app.request(path)).status).toBe(404);
+    expect(await db.select().from(calendarLinks).where(eq(calendarLinks.subscriptionId, subId))).toHaveLength(0);
+  });
+
   it("keeps canonical links isolated by the path view id", async () => {
     const owner = await insertCanonicalPersonal("userA");
     const app = buildApp("userA", FULL_CAPS, "active", env.DB, "enabled");
@@ -859,6 +778,9 @@ describe("GET /api/v2/subscriptions/:sid/links", () => {
     const second = await app.request(`/${owner.viewIds[1]}/links`);
     const firstBody = await first.json() as { links: Array<{ token: string }> };
     const secondBody = await second.json() as { links: Array<{ token: string }> };
+    const canonical = await app.request(`/${owner.id}/links`);
+    expect(canonical.status).toBe(200);
+    expect(await canonical.json()).toEqual(firstBody);
     expect(firstBody.links).toHaveLength(1);
     expect(secondBody.links).toHaveLength(1);
     expect(firstBody.links[0].token).not.toBe(secondBody.links[0].token);
@@ -980,6 +902,30 @@ describe("POST /api/v2/subscriptions/:sid/links", () => {
     expect(body.label).toBeNull();
   });
 
+  it("reports one create_link terminal with the owner through the mounted sub-router", async () => {
+    const capture = vi.spyOn(telemetry, "captureScheduleEvent");
+    try {
+      const subId = await insertSub("userA");
+      const app = buildApp("userA");
+
+      const res = await app.request(`/${subId}/links`, jsonBody({ formats: ["ics"] }));
+
+      expect(res.status).toBe(201);
+      const calls = capture.mock.calls.filter(call => call[2] === "schedule_subscription_finished");
+      expect(calls).toHaveLength(1);
+      expect(calls[0][3]).toBe("userA");
+      expect(calls[0][4]).toMatchObject({
+        actor_type: "user",
+        trigger: "user",
+        operation: "create_link",
+        outcome: "success",
+        subscription_id: subId,
+      });
+    } finally {
+      capture.mockRestore();
+    }
+  });
+
   it("without `share` cap → 403 FEATURE_NOT_ENABLED", async () => {
     const subId = await insertSub("userA");
     const app = buildApp("userA", capsWith({ share: false }));
@@ -1041,9 +987,64 @@ describe("POST /api/v2/subscriptions/:sid/links", () => {
   });
 });
 
+describe.each(["POST", "PATCH"] as const)("%s link request body", (method) => {
+  it.each(["null", "[]", "false", "3", '"text"', "{"])("rejects %s without writing", async (body) => {
+    const subId = await insertSub("userA");
+    const updatedAt = "2025-01-01T00:00:00.000Z";
+    const lid = await insertLink(subId, { updatedAt });
+    const links = `/${subId}/links`;
+    const path = method === "PATCH" ? `${links}/${lid}` : links;
+    const response = await buildApp("userA").request(path, {
+      method, headers: { "Content-Type": "application/json" }, body,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ detail: { error: { code: "INVALID_INPUT" } } });
+    const rows = await db.select({ id: calendarLinks.id, updatedAt: calendarLinks.updatedAt })
+      .from(calendarLinks).where(eq(calendarLinks.subscriptionId, subId));
+    expect(rows).toEqual([{ id: lid, updatedAt }]);
+  });
+});
+
 // ── E4: PATCH /:sid/links/:lid ───────────────────────────────────────────────
 
 describe("PATCH /api/v2/subscriptions/:sid/links/:lid", () => {
+  it("accepts an empty object and preserves the link fields", async () => {
+    const subId = await insertSub("userA");
+    const lid = await insertLink(subId, { label: "original" });
+    const response = await buildApp("userA").request(`/${subId}/links/${lid}`, { ...jsonBody({}), method: "PATCH" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: lid, label: "original", formats: ["ics"] });
+  });
+
+  it.each(["rotate", "delete"] as const)("reflects a concurrent %s before the update", async operation => {
+    const subId = await insertSub("userA");
+    const lid = await insertLink(subId);
+    const app = buildApp("userA");
+    const path = `/${subId}/links/${lid}`;
+    const request = new Request(`http://localhost${path}`, { method: "PATCH" });
+    let rotatedToken: string | undefined;
+    // PATCH reads its body after resolving the link. Finish the competing request at that point.
+    vi.spyOn(request, "text").mockImplementationOnce(async () => {
+      if (operation === "delete") {
+        expect((await app.request(path, { method: "DELETE" })).status).toBe(204);
+      } else {
+        const rotation = await app.request(`${path}/rotations`, { method: "POST" });
+        expect(rotation.status).toBe(201);
+        rotatedToken = (await rotation.json() as { token: string }).token;
+      }
+      return JSON.stringify({ label: "new" });
+    });
+
+    const response = await app.request(request);
+    if (operation === "delete") {
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ detail: { error: { code: "NOT_FOUND" } } });
+    } else {
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ token: rotatedToken, label: "new" });
+    }
+  });
+
   it("updates label and formats of a share link", async () => {
     const subId = await insertSub("userA");
     const lid = await insertLink(subId, { label: "old", formats: JSON.stringify(["ics"]) });
@@ -1152,6 +1153,32 @@ describe("DELETE /api/v2/subscriptions/:sid/links/:lid", () => {
 // ── E6: POST /:sid/links/:lid/rotations ──────────────────────────────────────
 
 describe("POST /api/v2/subscriptions/:sid/links/:lid/rotations", () => {
+  it.each([
+    { formats: ["csv"], resource: "data.csv", mime: "text/csv" },
+    { formats: ["web"], resource: "view.json", mime: "application/json" },
+    { formats: ["csv", "ics"], resource: "calendar.ics", mime: "text/calendar" },
+    { formats: ["retired", "data_json", "csv"], resource: "data.json", mime: "application/json" },
+  ])("returns a usable URL for $formats", async ({ formats, resource, mime }) => {
+    const subId = await insertSub("userA", { sourceType: "room" });
+    const lid = await insertLink(subId, { formats: JSON.stringify(formats) });
+    const response = await buildApp("userA").request(`/${subId}/links/${lid}/rotations`, { method: "POST" });
+    expect(response.status).toBe(201);
+    const { token, url } = await response.json() as { token: string; url: string };
+    expect(url).toBe(`${env.PUBLIC_URL}/api/v2/calendar/${token}/${resource}`);
+    const publicApp = new Hono().route("/api/v2/calendar", calendarV2);
+    const download = await publicApp.request(url, {}, env);
+    expect(download.status).toBe(200);
+    expect(download.headers.get("content-type")?.split(";")[0]).toBe(mime);
+  });
+
+  it("omits the URL when the stored link grants no recognized format", async () => {
+    const subId = await insertSub("userA");
+    const lid = await insertLink(subId, { formats: '["retired"]' });
+    const response = await buildApp("userA").request(`/${subId}/links/${lid}/rotations`, { method: "POST" });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ token: expect.any(String) });
+  });
+
   it("rotates the token: old token gone, new token present → 201", async () => {
     const subId = await insertSub("userA");
     const lid = await insertLink(subId, { token: "old-token" });

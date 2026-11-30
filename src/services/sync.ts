@@ -1,17 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import {
-  subscriptions,
-  PERSONAL_SOURCE_TYPES,
-  type SourceType,
-  type ExternalSourceType,
-} from "../db/schema";
-import {
-  CQUAPIClient,
-  type CourseEntry,
-  type ExamEntry,
-  type SemesterInfo,
-} from "./cqu-api";
+import { subscriptions } from "../db/schema";
+import type { SourceType } from "../../shared/subscription";
+import type { SemesterInfo } from "./cqu-api";
+import type { PersonalScheduleData } from "../domain/schedule";
 import {
   generateCoursesIcs,
   generateExamsIcs,
@@ -24,59 +16,11 @@ export interface SessionContext {
   semesterInfo: SemesterInfo;
 }
 
-export interface PersonalScheduleData {
-  courses: CourseEntry[];
-  exams: ExamEntry[];
-  semesterStart: string;
-}
-
 export interface SyncResult {
   icsContent: string | null;
   coursesJson: string | null;
   examsJson: string | null;
   semesterStart: string;
-}
-
-/** Fetch current session + semester info from CQU API */
-export async function fetchSessionContext(
-  api: CQUAPIClient,
-): Promise<SessionContext> {
-  const sessionList = await api.getSessionList();
-  const sessionId = sessionList.current_session_id;
-  const semesterInfo = await api.getSemesterInfo(sessionId);
-  return { sessionId, semesterInfo };
-}
-
-/**
- * Build a {@link SessionContext} for a specific (possibly non-current) session.
- *
- * Used when an external subscription pins an explicit `sessionId` so its sync
- * targets that semester instead of the always-current cached context.
- */
-export async function fetchSessionContextFor(
-  api: CQUAPIClient,
-  sessionId: string,
-): Promise<SessionContext> {
-  const semesterInfo = await api.getSemesterInfo(sessionId);
-  return { sessionId, semesterInfo };
-}
-
-const SESSION_CACHE_KEY = "session:current";
-const SESSION_CACHE_TTL = 86400; // 24 hours
-
-/** Fetch SessionContext with KV cache (24h TTL) */
-export async function fetchSessionContextCached(
-  api: CQUAPIClient,
-  kv: KVNamespace,
-): Promise<SessionContext> {
-  const cached = await kv.get(SESSION_CACHE_KEY, "json");
-  if (cached) return cached as SessionContext;
-
-  const ctx = await fetchSessionContext(api);
-  await kv.put(SESSION_CACHE_KEY, JSON.stringify(ctx), {
-    expirationTtl: SESSION_CACHE_TTL,
-  });
-  return ctx;
 }
 
 export interface PreGeneratedIcs {
@@ -124,30 +68,6 @@ export function buildPersonalSyncResult(
   }
 
   return { icsContent, coursesJson, examsJson, semesterStart: data.semesterStart };
-}
-
-/** Fetch target schedule and generate ICS for an external subscription */
-export async function buildExternalSyncResult(
-  api: CQUAPIClient,
-  sourceType: ExternalSourceType,
-  sourceId: string,
-  studentId: string,
-  ctx: SessionContext,
-): Promise<SyncResult> {
-  const courses = await api.fetchTargetSchedule(
-    sourceType,
-    sourceId,
-    ctx.sessionId,
-  );
-  const semesterStart = ctx.semesterInfo.begin_date ?? "";
-  const icsContent = generateCoursesIcs(courses, semesterStart, studentId);
-
-  return {
-    icsContent,
-    coursesJson: JSON.stringify(courses),
-    examsJson: null,
-    semesterStart,
-  };
 }
 
 /**

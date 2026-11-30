@@ -1,9 +1,10 @@
+import type { ScheduleSyncMessage } from "./types/queues";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Env } from "./types";
 import applicationAuth, { completeLogin } from "./routes/application-auth";
 import configRoutes from "./routes/config";
-import { enqueueScheduleSync, processScheduleSyncBatch, type ScheduleSyncMessage } from "./cron/schedule-sync";
+import { enqueueScheduleSync, processScheduleSyncBatch } from "./cron/schedule-sync";
 import { addSecurityHeaders } from "./middleware/security-headers";
 import { rateLimit } from "./middleware/rate-limit";
 import { rewriteHtmlMeta } from "./middleware/seo";

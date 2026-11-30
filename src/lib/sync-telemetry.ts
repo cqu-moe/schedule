@@ -1,14 +1,14 @@
+import type { SyncTrigger } from "../../shared/sync";
 import type { Env } from "../types";
 import { captureScheduleEvent } from "./posthog";
 
-type DatabaseSyncTrigger = "cron" | "manual" | "initial" | "admin";
 type TelemetrySyncTrigger = "user" | "scheduled" | "automatic";
 
 export interface ScheduleSyncStart {
   userId: string;
   subscriptionId: string;
   runId: string;
-  trigger: DatabaseSyncTrigger;
+  trigger: SyncTrigger;
 }
 
 export interface ScheduleSyncTerminal extends ScheduleSyncStart {
@@ -18,7 +18,7 @@ export interface ScheduleSyncTerminal extends ScheduleSyncStart {
   sessionRecoveryAttempts?: number;
 }
 
-function normalizeTrigger(trigger: DatabaseSyncTrigger): TelemetrySyncTrigger {
+function normalizeTrigger(trigger: SyncTrigger): TelemetrySyncTrigger {
   if (trigger === "manual") return "user";
   if (trigger === "cron") return "scheduled";
   return "automatic";

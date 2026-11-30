@@ -75,6 +75,24 @@ describe("requestPersonalSync", () => {
     expect(result.affected_subscription_ids.sort()).toEqual(seeded.viewIds.sort());
   });
 
+  it("does not count a refresh whose queue send fails", async () => {
+    const { id } = await seedPersonal(env.DB, "quota-failure-user");
+    const testEnv = {
+      ...env,
+      PERSONAL_SUBSCRIPTION_MODE: "enabled",
+      SCHEDULE_SYNC_QUEUE: { send: vi.fn().mockRejectedValue(new Error("queue unavailable")) },
+    } as unknown as Env;
+
+    await expect(requestPersonalSync(testEnv, "quota-failure-user", CAPS, "active"))
+      .rejects.toThrow("queue unavailable");
+
+    const counterKey = `refresh:quota-failure-user:${new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)}`;
+    expect(await env.CACHE.get(counterKey)).toBeNull();
+    const row = await env.DB.prepare("SELECT sync_status,manual_refresh_at FROM subscriptions WHERE id=?")
+      .bind(id).first();
+    expect(row).toMatchObject({ sync_status: "error", manual_refresh_at: null });
+  });
+
   it("shares one cooldown and does not send a second message", async () => {
     await seedPersonal(env.DB, "user-a");
     const send = vi.fn(async () => undefined);

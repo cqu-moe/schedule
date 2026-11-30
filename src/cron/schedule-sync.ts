@@ -1,20 +1,19 @@
+import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync";
+import type { ScheduleSyncMessage } from "../types/queues";
 import { externalAvailability } from "../config/external-availability";
 import { checkExternalTerms, processExternalTermCheck } from "../services/external-term";
 import { processExternalSyncMessage } from "../services/external-sync";
 import { scheduleExternalDirectory, processExternalDirectory } from "../services/external-directory";
 import { drizzle } from "drizzle-orm/d1";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   subscriptions,
   calendarLinks,
-  notificationState,
-  PERSONAL_SOURCE_TYPES,
-  EXTERNAL_SOURCE_TYPES,
-  type SourceType,
 } from "../db/schema";
+import { PERSONAL_SOURCE_TYPES, EXTERNAL_SOURCE_TYPES, type SourceType } from "../../shared/subscription";
 import type { Env } from "../types";
 import type { CalendarCaps } from "../services/auth-rpc";
-import { CAPS_TTL } from "../middleware/session";
+import { readCalendarCaps } from "../services/calendar-caps";
 import { spreadEnqueue, SpreadEnqueueError } from "../utils/queue";
 import { fetchPersonalHarvest, HarvestError } from "../services/cqu-harvest";
 import {
@@ -45,19 +44,12 @@ import {
 } from "../services/sync-status";
 import { captureScheduleException } from "../lib/posthog";
 import {
+  type ScheduleSyncTerminal,
   captureScheduleSyncStarted,
   captureScheduleSyncTerminal,
 } from "../lib/sync-telemetry";
-import type { PersonalScheduleData } from "../services/sync";
-import {
-  createNotificationId,
-  diffFutureSchedule,
-  hashSchedule,
-  normalizeSchedule,
-  parseScheduleSnapshot,
-  createScheduleNotificationMessages,
-  type ScheduleNotificationMessageV1,
-} from "../services/schedule-notifications";
+import type { PersonalScheduleData } from "../domain/schedule";
+import { processPersonalNotification } from "../services/personal-notification-delivery";
 import { dispatchPendingPersonalSetups } from "../services/personal-setup-dispatch";
 import { personalSubscriptionMode } from "../config/personal-subscription-mode";
 import { executePersonalSync } from "../services/personal-subscription-sync";
@@ -67,26 +59,6 @@ import {
   externalAutomaticInterval,
   requiresUserActionAfterSyncFailure,
 } from "../services/external-automatic-scheduling";
-
-/** Queue message: one subscription to sync for a given auth user. */
-export interface ScheduleSyncMessage {
-  purpose?: "external_term_check" | "external_directory";
-  subscriptionId: string;
-  userId: string;
-  sourceVersion?: number;
-  targetRevision?: number;
-  /**
-   * What enqueued this message. `"cron"` messages are re-checked for due-ness in
-   * the consumer — the producer spreads each due batch over
-   * {@link SYNC_SPREAD_SECONDS} (> the 15min cron period), so intervening cron runs
-   * re-enqueue subscriptions whose delayed message has not executed yet.
-   * `"manual"` (user refresh), `"initial"` (just-created subscription), and
-   * legacy/undefined always sync, bypassing the due re-check.
-   */
-  trigger?: "cron" | "manual" | "initial" | "admin";
-  /** Identifies this attempt so delayed/stale queue messages cannot overwrite a newer run. */
-  runId?: string;
-}
 
 /** Default sync interval (minutes) when caps are missing/unparseable. */
 const DEFAULT_SYNC_INTERVAL_MINUTES = 1440;
@@ -102,22 +74,11 @@ const DEFAULT_SYNC_INTERVAL_MINUTES = 1440;
 const SYNC_SPREAD_SECONDS = 900;
 const SYNC_RETRY_DELAYS_SECONDS = [30, 120, 300] as const;
 
-type SyncTerminal = {
-  subscriptionId: string;
-  userId: string;
-  runId: string;
-  trigger: NonNullable<ScheduleSyncMessage["trigger"]>;
-  requestedAt?: number;
-  executionStartedAt?: number;
-  deliveryAttempt?: number;
-  sessionRecoveryAttempts?: number;
-};
-
 async function markTerminalError(
   db: ReturnType<typeof drizzle>,
   env: Env,
   lifecycle: ExecutionContext | undefined,
-  terminal: SyncTerminal,
+  terminal: ScheduleSyncTerminal,
   failure: PublicSyncFailure,
 ): Promise<boolean> {
   const won = await markSyncError(db, terminal.subscriptionId, terminal.runId, failure);
@@ -129,7 +90,7 @@ async function markTerminalSuccess(
   db: ReturnType<typeof drizzle>,
   env: Env,
   lifecycle: ExecutionContext | undefined,
-  terminal: SyncTerminal,
+  terminal: ScheduleSyncTerminal,
 ): Promise<boolean> {
   const won = await markSyncSuccess(db, terminal.subscriptionId, terminal.runId);
   if (won) captureScheduleSyncTerminal(env, lifecycle, terminal, "success");
@@ -201,7 +162,7 @@ async function enqueueRegularScheduleSync(env: Env, lifecycle?: ExecutionContext
     ) continue;
     let caps = capsCache.get(sub.userId);
     if (caps === undefined) {
-      caps = await readCaps(env, sub.userId);
+      caps = await readCalendarCaps(env, sub.userId);
       capsCache.set(sub.userId, caps);
     }
 
@@ -272,7 +233,7 @@ async function enqueueRegularScheduleSync(env: Env, lifecycle?: ExecutionContext
     const activeRunAge = sub.syncRequestedAt ? now - Date.parse(sub.syncRequestedAt) : Infinity;
     const hasActiveRun = (sub.syncStatus === "queued" || sub.syncStatus === "running")
       && Number.isFinite(activeRunAge)
-      && activeRunAge < 2 * 60 * 60_000;
+      && activeRunAge < ACTIVE_SYNC_RUN_WINDOW_MS;
     if (!hasActiveRun && isDue(sub.lastSyncedAt, capsSyncInterval(caps), now)) {
       if (sub.sourceType === "personal") {
         const claim = await claimSubscriptionRun(env.DB, sub.id, "cron", new Date(now).toISOString());
@@ -360,41 +321,6 @@ async function enqueueRegularScheduleSync(env: Env, lifecycle?: ExecutionContext
   );
 }
 
-/**
- * Read a user's calendar caps for offline (cron) scheduling + entitlement.
- *
- * Fast path: the `caps:<userId>` KV entry written by the session middleware on
- * login. On a cache miss (the 10min caps TTL expired while the user was inactive)
- * refresh from the auth RPC ({@link AuthService.getCaps}) and re-cache, so a
- * configured short interval (and a revoked flag) keep being honored offline.
- * Returns `null` only when no caps are resolvable at all.
- */
-async function readCaps(env: Env, userId: string): Promise<CalendarCaps | null> {
-  try {
-    const cached = await env.CACHE.get(`caps:${userId}`, "json");
-    if (cached) return cached as CalendarCaps;
-  } catch {
-    // ignore and try the RPC refresh below
-  }
-
-  try {
-    const caps = await env.AUTH?.getCaps?.({
-      clientId: env.CALENDAR_CLIENT_ID,
-      clientSecret: env.CALENDAR_CLIENT_SECRET,
-      userId,
-    });
-    if (caps?.calendar) {
-      await env.CACHE.put(`caps:${userId}`, JSON.stringify(caps.calendar), {
-        expirationTtl: CAPS_TTL,
-      }).catch(() => {});
-      return caps.calendar;
-    }
-  } catch {
-    // fall through to null
-  }
-  return null;
-}
-
 /** Resolve `sync_interval` (minutes) from caps, falling back to the conservative default. */
 function capsSyncInterval(caps: CalendarCaps | null): number {
   const raw = caps?.sync_interval;
@@ -468,7 +394,7 @@ export async function processScheduleSyncBatch(
   ): Promise<void> {
     const existing = personalNotificationByUser.get(userId);
     if (existing) return existing;
-    const pending = processPersonalNotification(db, env, userId, data, caps);
+    const pending = processPersonalNotification(env, userId, data, caps?.change_notification === true);
     personalNotificationByUser.set(userId, pending);
     return pending;
   }
@@ -483,7 +409,7 @@ export async function processScheduleSyncBatch(
       let runFirstRequestedAt = Number.NaN;
       let executionStartedAt: number | undefined;
       let sessionRecoveryAttempts: number | undefined;
-      const terminal = (targetId: string): SyncTerminal | null => runId ? {
+      const terminal = (targetId: string): ScheduleSyncTerminal | null => runId ? {
         subscriptionId: targetId,
         userId,
         runId,
@@ -621,7 +547,7 @@ export async function processScheduleSyncBatch(
         }
         executionStartedAt = runningAt;
 
-        const caps = await readCaps(env, userId);
+        const caps = await readCalendarCaps(env, userId);
 
         // Entitlement gate (all triggers): a revoked calendar cap stops syncing
         // existing subscriptions — including messages enqueued before a downgrade
@@ -973,112 +899,4 @@ export async function processScheduleSyncBatch(
   });
   const rejected = results.find((result) => result.status === "rejected");
   if (rejected) throw rejected.reason;
-}
-
-interface PendingScheduleNotification {
-  snapshotJson: string;
-  snapshotHash: string;
-  messages: ScheduleNotificationMessageV1[];
-  nextIndex: number;
-}
-
-async function processPersonalNotification(
-  db: ReturnType<typeof drizzle>,
-  env: Env,
-  userId: string,
-  data: PersonalScheduleData,
-  caps: CalendarCaps | null,
-): Promise<void> {
-  const now = new Date();
-  const snapshot = normalizeSchedule(data);
-  const snapshotJson = JSON.stringify(snapshot);
-  const snapshotHash = await hashSchedule(snapshot);
-  const state = await db.select().from(notificationState).where(eq(notificationState.userId, userId)).get();
-
-  let previousHash = state?.snapshotHash ?? null;
-  let expectedPending = state?.pendingNotificationJson ?? null;
-  const advanceBaseline = async () => {
-    const timestamp = now.toISOString();
-    if (!state) {
-      await db.insert(notificationState).values({
-        userId, enabled: false, snapshotJson, snapshotHash, createdAt: timestamp, updatedAt: timestamp,
-      }).onConflictDoNothing();
-      return;
-    }
-    await db.update(notificationState).set({
-      snapshotJson, snapshotHash, pendingNotificationJson: null, updatedAt: timestamp,
-    }).where(and(
-      eq(notificationState.userId, userId),
-      eq(notificationState.enabled, state.enabled),
-      previousHash ? eq(notificationState.snapshotHash, previousHash) : isNull(notificationState.snapshotHash),
-      expectedPending ? eq(notificationState.pendingNotificationJson, expectedPending) : isNull(notificationState.pendingNotificationJson),
-    )).run();
-  };
-
-  if (!state?.enabled || caps?.change_notification !== true) {
-    await advanceBaseline();
-    return;
-  }
-
-  const flush = async (serialized: string): Promise<PendingScheduleNotification | null> => {
-    try {
-      const pending = JSON.parse(serialized) as PendingScheduleNotification;
-      let expected = serialized;
-      for (let index = pending.nextIndex; index < pending.messages.length; index += 1) {
-        await env.SCHEDULE_NOTIFICATION_QUEUE.send(pending.messages[index]);
-        pending.nextIndex = index + 1;
-        const progress = JSON.stringify(pending);
-        const saved = await db.update(notificationState).set({ pendingNotificationJson: progress })
-          .where(and(
-            eq(notificationState.userId, userId),
-            eq(notificationState.pendingNotificationJson, expected),
-            // issue #98: a disable that lands after the batch was claimed must stop
-            // the remaining shards; the CAS guards on enabled, caps are re-checked
-            // at the entry gate of every (re)run.
-            eq(notificationState.enabled, true),
-          )).run();
-        if (!saved.meta.changes) return null;
-        expected = progress;
-      }
-      const result = await db.update(notificationState).set({
-        snapshotJson: pending.snapshotJson, snapshotHash: pending.snapshotHash,
-        pendingNotificationJson: null, updatedAt: now.toISOString(),
-      }).where(and(eq(notificationState.userId, userId), eq(notificationState.pendingNotificationJson, expected))).run();
-      if (!result.meta.changes) return null;
-      console.log(JSON.stringify({ event: "queue.schedule_notification.enqueued", userId, parts: pending.messages.length }));
-      return pending;
-    } catch {
-      console.error(JSON.stringify({ event: "queue.schedule_notification.enqueue_failed", userId, reason: "queue_send_failed" }));
-      return null;
-    }
-  };
-
-  let previous = parseScheduleSnapshot(state.snapshotJson);
-  if (state.pendingNotificationJson) {
-    const delivered = await flush(state.pendingNotificationJson);
-    if (!delivered) return;
-    previous = parseScheduleSnapshot(delivered.snapshotJson);
-    previousHash = delivered.snapshotHash;
-    expectedPending = null;
-  }
-  if (!previous || !previousHash || previousHash === snapshotHash) {
-    await advanceBaseline();
-    return;
-  }
-  const diff = diffFutureSchedule(previous, snapshot, now);
-  if (!diff.total) {
-    await advanceBaseline();
-    return;
-  }
-
-  const notificationId = await createNotificationId(userId, previousHash, snapshotHash);
-  const pending: PendingScheduleNotification = {
-    snapshotJson, snapshotHash, nextIndex: 0,
-    messages: createScheduleNotificationMessages(diff, now, userId, notificationId),
-  };
-  const serialized = JSON.stringify(pending);
-  // Freeze dates, partitioning and timestamps before the first enqueue so retries reuse identical Resend keys and bodies.
-  const claimed = await db.update(notificationState).set({ pendingNotificationJson: serialized })
-    .where(and(eq(notificationState.userId, userId), eq(notificationState.snapshotHash, previousHash), eq(notificationState.enabled, true), isNull(notificationState.pendingNotificationJson))).run();
-  if (claimed.meta.changes) await flush(serialized);
 }

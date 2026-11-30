@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import type { ScheduleSyncMessage } from "../cron/schedule-sync";
+import type { ScheduleSyncMessage } from "../types/queues";
 import { getPersonalSetup } from "./personal-subscription-setup";
 import { personalSubscriptionMode } from "../config/personal-subscription-mode";
 import {

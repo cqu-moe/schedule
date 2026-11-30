@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { env } from "cloudflare:test";
+import { env, applyD1Migrations } from "cloudflare:test";
 import { Hono } from "hono";
 import type { SessionEnv } from "../../middleware/session";
 import { businessIdentity as sessionMiddleware } from "../../test-utils/business-identity";
@@ -37,15 +37,7 @@ function buildApp(userId: string, eligible: boolean) {
 }
 
 beforeAll(async () => {
-  await env.DB.prepare("DROP TABLE IF EXISTS notification_state").run();
-  await env.DB.prepare(`CREATE TABLE notification_state (
-    user_id text PRIMARY KEY NOT NULL,
-    enabled integer NOT NULL DEFAULT 0,
-    snapshot_json text,
-    snapshot_hash text, pending_notification_json text,
-    created_at text NOT NULL,
-    updated_at text NOT NULL
-  )`).run();
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
 });
 
 beforeEach(async () => {

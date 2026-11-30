@@ -1,5 +1,4 @@
-import { TIME_SLOTS, type CourseEntry, type ExamEntry } from "./cqu-api";
-import { calculateCourseEventTime } from "../utils/time";
+import { courseTimes, type CourseEntry, type ExamEntry } from "../domain/schedule";
 
 const ICS_HEADER = [
   "BEGIN:VCALENDAR",
@@ -66,26 +65,9 @@ export function generateCoursesIcs(
   const lines: string[] = [ICS_HEADER];
 
   for (const course of courses) {
-    for (const week of course.weeks) {
-      if (course.start_session < 1 || course.start_session > TIME_SLOTS.length ||
-          course.end_session < 1 || course.end_session > TIME_SLOTS.length) {
-        continue;
-      }
-      const startTime = calculateCourseEventTime(
-        termStart,
-        week,
-        course.day_of_week,
-        TIME_SLOTS[course.start_session - 1][0],
-      );
-      const endTime = calculateCourseEventTime(
-        termStart,
-        week,
-        course.day_of_week,
-        TIME_SLOTS[course.end_session - 1][1],
-      );
-
-      const startStr = formatIcsTime(startTime);
-      const endStr = formatIcsTime(endTime);
+    for (const { start, end } of courseTimes(termStart, course)) {
+      const startStr = formatIcsTime(start);
+      const endStr = formatIcsTime(end);
       const uid = generateUid(username, course.name, startStr, endStr);
       const location = course.room || course.position;
       const description = course.experiment_name

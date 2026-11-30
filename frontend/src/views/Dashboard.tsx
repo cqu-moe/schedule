@@ -1,3 +1,4 @@
+import { ACTIVE_SYNC_RUN_WINDOW_MS, MANUAL_REFRESH_COOLDOWN_MS } from '../../../shared/sync'
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import {
@@ -42,16 +43,16 @@ import ShareLinksDialog from '@/components/ShareLinksDialog'
 import { DashboardMetaSkeleton, LoadingRegion, SubscriptionListSkeleton } from '@/components/LoadingSkeletons'
 import { useButtonFeedback, type ButtonState } from '@/hooks/useButtonFeedback'
 import { usePersonalSetup } from '@/hooks/usePersonalSetup'
-import { defaultLink } from '@/hooks/useSubscriptions'
+import { defaultLink, deriveSubscriptionQuota } from '@/hooks/useSubscriptions'
 import { deriveFirstSyncPhase } from '@/lib/first-sync-state'
 import { captureScheduleEvent } from '@/lib/posthog'
+import { SOURCE_TYPE_LABELS } from '@/lib/sourceLabels'
 import { useSession } from '@/providers/app'
 import type {
   CalendarLink,
   ExternalSourceType,
   CalendarCaps,
   PersonalSetupSummary,
-  SourceType,
   Subscription,
   SubscriptionList,
 } from '@/types/api'
@@ -60,17 +61,6 @@ import { buildLinkUrl } from '@/utils/links'
 import './dashboard.css'
 
 // ── Constants & helpers ───────────────────────────────────────────────────────
-
-const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
-  personal_all: '全部',
-  personal_courses: '课程',
-  personal_exams: '考试',
-  instructor: '教师',
-  room: '教室',
-  laboratory: '实验室',
-  course: '课程',
-  admin_class: '行政班',
-}
 
 const DOWNLOAD_LABELS = {
   ics: 'ICS 文件',
@@ -84,13 +74,6 @@ const RATE_LIMIT_POLL_INTERVAL = 5000
 const RATE_LIMIT_BACKOFF_WINDOW = 60_000
 const POLL_TIMEOUT = 30_000
 const POLL_ACTIVE_TIMEOUT = 15 * 60_000
-// Mirrors the backend's active-run limit, including the hourly dispatch window.
-const POLL_QUEUED_TIMEOUT = 2 * 60 * 60_000
-const MANUAL_REFRESH_COOLDOWN_MS = 5 * 60_000
-
-function sourceTypeLabel(type: SourceType): string {
-  return SOURCE_TYPE_LABELS[type] || type
-}
 
 function formatDate(isoString: string): string {
   return new Date(isoString).toLocaleString('zh-CN', {
@@ -382,7 +365,7 @@ export default function Dashboard() {
         const requestedAt = Date.parse(sub.sync_requested_at ?? '')
         const queuedSince =
           Number.isFinite(requestedAt) && requestedAt <= now ? requestedAt : pending.startedAt
-        if (now - queuedSince >= POLL_QUEUED_TIMEOUT) timedOutIds.push(id)
+        if (now - queuedSince >= ACTIVE_SYNC_RUN_WINDOW_MS) timedOutIds.push(id)
         continue
       }
       if (isSameRun && sub.sync_status === 'running') {
@@ -476,15 +459,8 @@ export default function Dashboard() {
 
   const subscriptions = data.subscriptions
   const count = subscriptions.length
-  const creationCount = subscriptions.filter(sub => sub.source_version === 1).length
-  const subLimit = session.quota('sub_limit')
-  const atLimit = subLimit !== null && creationCount >= subLimit
-  const shareLimit = session.quota('share_limit')
-  const shareLinkCount = subscriptions.reduce(
-    (sum, sub) => sum + sub.links.filter((l) => !l.is_default).length,
-    0,
-  )
-  const atShareLimit = shareLimit !== null && shareLinkCount >= shareLimit
+  const { atLimit, atShareLimit, creationCount, shareLinkCount } =
+    deriveSubscriptionQuota(subscriptions, session.quota)
   const personalSubs = subscriptions.filter((s) => s.is_personal)
   const canManualRefresh = session.quota('manual_refresh') !== 0
   const externalManualRemaining = data.manualRemaining
@@ -944,7 +920,7 @@ export default function Dashboard() {
               : `${count} 个订阅`}
         </p>
         {!loading && !loadError && <p className="dash-sync-status">
-          外部订阅额度 {creationCount} / {subLimit ?? '无限'}
+          外部订阅额度 {creationCount} / {session.quota('sub_limit') ?? '无限'}
         </p>}
         <p className={session.can('sync') ? 'dash-sync-status is-on' : 'dash-sync-status'}>
           <span className="dash-status-dot" aria-hidden="true" />
@@ -1033,7 +1009,7 @@ export default function Dashboard() {
                 <div className="dash-card-info">
                   <div className="dash-card-title">
                     <CalendarDays size={20} aria-hidden="true" />
-                    <span className="dash-badge">{sourceTypeLabel(sub.source_type)}</span>
+                    <span className="dash-badge">{SOURCE_TYPE_LABELS[sub.source_type] ?? sub.source_type}</span>
                     <h3 className="dash-card-name">{sub.source_name}</h3>
                   </div>
                   <div className="dash-card-sub">

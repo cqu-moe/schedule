@@ -1,14 +1,15 @@
-import { EntitlementError } from "../middleware/entitlements";
+import { MANUAL_REFRESH_COOLDOWN_MS, type SyncQueuedResponse } from "../../shared/sync";
+import type { PersonalScheduleData } from "../domain/schedule";
+import { EntitlementError } from "./entitlements";
 import type { Env } from "../types";
 import type { CalendarCaps, CquBindStatus } from "./auth-rpc";
-import { resolveQuota } from "./auth-rpc";
 import { personalSubscriptionMode } from "../config/personal-subscription-mode";
 import { listPersonalViews } from "./personal-subscription-views";
 import { prepareDefaultSubscriptions } from "./personal-subscription-setup";
 import { dispatchPersonalSetup } from "./personal-setup-dispatch";
 import { claimSubscriptionRun, markSyncError } from "./sync-status";
+import { readPersonalRefreshQuota } from "./personal-refresh-quota";
 import { drizzle } from "drizzle-orm/d1";
-import { CHINA_TZ_OFFSET_MS } from "../utils/time";
 import type { Subscription } from "../db/schema";
 import {
   captureScheduleSyncStarted,
@@ -19,10 +20,8 @@ import {
   applySyncResult,
   buildPersonalSyncResult,
   preGenerateIcs,
-  type PersonalScheduleData,
 } from "./sync";
 
-const MANUAL_REFRESH_COOLDOWN_MS = 5 * 60_000;
 
 export class ManualRefreshCooldownError extends Error {
   constructor(readonly manualRefreshAt: string) {
@@ -36,12 +35,7 @@ export async function requestPersonalSync(
   caps: CalendarCaps,
   bindingStatus: CquBindStatus | undefined,
   lifecycle?: ExecutionContext,
-): Promise<{
-  status: "queued";
-  run_id: string;
-  affected_subscription_ids: string[];
-  cooldown_until: string;
-}> {
+): Promise<SyncQueuedResponse> {
   const mode = personalSubscriptionMode(env);
   if (mode === "migration") {
     throw new EntitlementError(
@@ -102,16 +96,9 @@ export async function requestPersonalSync(
   }
   if (!canonical) throw new Error("PERSONAL_SUBSCRIPTION_NOT_FOUND");
 
-  const limit = resolveQuota(caps.manual_refresh);
-  const dayKey = new Date(Date.now() + CHINA_TZ_OFFSET_MS).toISOString().slice(0, 10);
-  const counterKey = `refresh:${userId}:${dayKey}`;
-  let used = 0;
-  if (limit !== Infinity) {
-    const raw = await env.CACHE.get(counterKey);
-    used = raw ? Number(raw) || 0 : 0;
-    if (used >= limit) {
-      throw new EntitlementError("RATE_LIMITED", 429, "今日手动刷新次数已达上限");
-    }
+  const quota = await readPersonalRefreshQuota(env.CACHE, userId, caps.manual_refresh);
+  if (quota.exhausted) {
+    throw new EntitlementError("RATE_LIMITED", 429, "今日手动刷新次数已达上限");
   }
 
   const now = new Date().toISOString();
@@ -154,11 +141,7 @@ export async function requestPersonalSync(
         .run();
       throw error;
     }
-    if (limit !== Infinity) {
-      await env.CACHE.put(counterKey, String(used + 1), {
-        expirationTtl: 60 * 60 * 25,
-      }).catch(() => {});
-    }
+    await quota.recordQueued();
   }
 
   const views = await listPersonalViews(env.DB, canonical.id);

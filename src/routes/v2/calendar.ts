@@ -5,10 +5,10 @@ import { eq } from "drizzle-orm";
 import {
   subscriptions,
   calendarLinks,
-  type LinkFormat,
-  type PersonalViewType,
   type Subscription,
 } from "../../db/schema";
+import type { LinkFormat, PersonalViewType } from "../../../shared/subscription";
+import { CALENDAR_RESOURCE_NAMES } from "../../../shared/calendar-resources";
 import type { Env } from "../../types";
 import { rateLimit } from "../../middleware/rate-limit";
 import { linkAllows } from "../../services/links";
@@ -18,8 +18,9 @@ import {
   generateCsv,
 } from "../../services/export";
 import { EMPTY_ICS } from "../../services/ics";
-import type { CourseEntry, ExamEntry } from "../../services/cqu-api";
+import type { CourseEntry, ExamEntry } from "../../domain/schedule";
 import { errorResponse } from "../../utils/error";
+import type { CalendarData } from "../../../shared/calendar";
 import { projectPersonalCalendar } from "../../services/personal-calendar-projection";
 import { captureScheduleEvent } from "../../lib/posthog";
 
@@ -150,6 +151,19 @@ function parseLinkJson(
   }
 }
 
+/** view.json 与 data.json 共用的载荷；存储的 JSON 损坏时返回 null。 */
+function buildCalendarData(link: ResolvedLink): CalendarData | null {
+  const parsed = parseLinkJson(link);
+  if (!parsed) return null;
+  const semesterStart = link.semesterStart ?? "";
+  return {
+    semester: semesterShortName(link.sessionName),
+    semester_start: semesterStart,
+    generated_at: new Date().toISOString(),
+    events: generateFormattedEvents(parsed.courses, semesterStart, parsed.exams),
+  };
+}
+
 async function responseErrorCode(response: Response): Promise<string | undefined> {
   try {
     const body = await response.clone().json() as { detail?: { error?: { code?: unknown } } };
@@ -237,7 +251,7 @@ async function deliverCalendar(
 // endpoint serves sensitive data needing instant revocation.
 
 // ── GET /:token/calendar.ics ─────────────────────────────────────────────────
-app.get("/:token/calendar.ics", rateLimit("UNAUTH_LIMITER"), async (c) => {
+app.get(`/:token/${CALENDAR_RESOURCE_NAMES.ics}`, rateLimit("UNAUTH_LIMITER"), async (c) => {
   return deliverCalendar(c, "ics", async (link) => new Response(link.icsContent ?? EMPTY_ICS, {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
@@ -248,7 +262,7 @@ app.get("/:token/calendar.ics", rateLimit("UNAUTH_LIMITER"), async (c) => {
 });
 
 // ── GET /:token/origin.json — raw courses + exams ────────────────────────────
-app.get("/:token/origin.json", rateLimit("UNAUTH_LIMITER"), async (c) => {
+app.get(`/:token/${CALENDAR_RESOURCE_NAMES.origin_json}`, rateLimit("UNAUTH_LIMITER"), async (c) => {
   return deliverCalendar(c, "origin_json", async (link) => {
     const parsed = parseLinkJson(link);
     if (!parsed) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);
@@ -266,22 +280,12 @@ app.get("/:token/origin.json", rateLimit("UNAUTH_LIMITER"), async (c) => {
 });
 
 // ── GET /:token/data.json — formatted events + metadata ──────────────────────
-app.get("/:token/data.json", rateLimit("UNAUTH_LIMITER"), async (c) => {
+app.get(`/:token/${CALENDAR_RESOURCE_NAMES.data_json}`, rateLimit("UNAUTH_LIMITER"), async (c) => {
   return deliverCalendar(c, "data_json", async (link) => {
-    const parsed = parseLinkJson(link);
-    if (!parsed) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);
-    const events = generateFormattedEvents(
-      parsed.courses,
-      link.semesterStart ?? "",
-      parsed.exams,
-    );
+    const data = buildCalendarData(link);
+    if (!data) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);
     return new Response(
-      JSON.stringify({
-        semester: semesterShortName(link.sessionName),
-        semester_start: link.semesterStart ?? "",
-        generated_at: new Date().toISOString(),
-        events,
-      }),
+      JSON.stringify(data),
       {
       headers: {
         "Content-Type": "application/json",
@@ -294,7 +298,7 @@ app.get("/:token/data.json", rateLimit("UNAUTH_LIMITER"), async (c) => {
 });
 
 // ── GET /:token/data.csv ─────────────────────────────────────────────────────
-app.get("/:token/data.csv", rateLimit("UNAUTH_LIMITER"), async (c) => {
+app.get(`/:token/${CALENDAR_RESOURCE_NAMES.csv}`, rateLimit("UNAUTH_LIMITER"), async (c) => {
   return deliverCalendar(c, "csv", async (link) => {
     const parsed = parseLinkJson(link);
     if (!parsed) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);
@@ -314,24 +318,13 @@ app.get("/:token/data.csv", rateLimit("UNAUTH_LIMITER"), async (c) => {
 });
 
 // ── GET /:token/view.json — read-only web view data (gated on "web") ─────────
-//  Same event payload as data.json, but the gate checks the "web" format and
-//  no attachment header is set (the frontend fetches this via XHR).
-app.get("/:token/view.json", rateLimit("UNAUTH_LIMITER"), async (c) => {
+//  载荷与 data.json 同由 buildCalendarData 生成；此处只差权限门与响应头。
+app.get(`/:token/${CALENDAR_RESOURCE_NAMES.web}`, rateLimit("UNAUTH_LIMITER"), async (c) => {
   return deliverCalendar(c, "web", async (link) => {
-    const parsed = parseLinkJson(link);
-    if (!parsed) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);
-    const events = generateFormattedEvents(
-      parsed.courses,
-      link.semesterStart ?? "",
-      parsed.exams,
-    );
+    const data = buildCalendarData(link);
+    if (!data) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);
     return new Response(
-      JSON.stringify({
-        semester: semesterShortName(link.sessionName),
-        semester_start: link.semesterStart ?? "",
-        generated_at: new Date().toISOString(),
-        events,
-      }),
+      JSON.stringify(data),
       {
       headers: {
         "Content-Type": "application/json",

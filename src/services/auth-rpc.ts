@@ -3,31 +3,10 @@
 // schedule 不持有任何 CQU 凭据；身份校验与 CQU 会话续命全在 auth 侧。
 // 这里只定义 schedule 侧消费 auth WorkerEntrypoint 暴露的 RPC 接口的类型契约。
 
-/** 日历子系统的消费 caps（auth 侧 capabilities 下发，决定配额/特性门禁） */
-export interface CalendarCaps {
-  sync: boolean;
-  external: boolean;
-  share: boolean;
-  change_notification: boolean;
-  sub_limit: number | null; // null = 无限
-  share_limit: number | null;
-  sync_interval: number | null; // 分钟；自动同步由 15 分钟 cron 驱动，故 15min 是有效下限，<15 实际等同每 15 分钟
-  manual_refresh: number | null; // 次/天
-  /** undefined = 旧 Auth 未下发/未授予；0 = 明确关闭；正整数 = 分钟。 */
-  external_sync_interval?: number;
-  /** undefined = 旧 Auth 未下发/未授予；0 = 明确关闭；null = 明确无限。 */
-  external_manual_refresh?: number | null;
-}
+import type { CalendarCaps, CquBindStatus, SessionUser } from "../../shared/session";
 
-export interface SessionUser {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-}
-
-/** CQU 统一身份认证绑定状态（auth 侧 cqu_bind_addresses.status；无绑定行 = "unbound"）。 */
-export type CquBindStatus = "pending" | "active" | "revoked" | "deleting" | "unbound";
+// 三个 wire 类型由 Worker 与 frontend 共同拥有；本文件保留为 Worker 侧聚合出口。
+export type { CalendarCaps, CquBindStatus, SessionUser } from "../../shared/session";
 
 export interface VerifiedSession {
   user: SessionUser;
@@ -115,11 +94,11 @@ export interface GetCapsArgs {
 export interface AuthService {
   cquExternalCapture?(args: {
     clientId: string; clientSecret: string; userId: string;
-    sourceType: import("../db/schema").ExternalSourceType;
+    sourceType: import("../../shared/subscription").ExternalSourceType;
     targetId: string; targetName: string; expectedSessionId?: string;
     courseId?: string; courseName?: string; deadlineAt?: number;
   }): Promise<unknown>;
-  cquExternalSearch?(args: import("./external-search").ExternalSearchArgs): Promise<import("./external-search").ExternalSearchResult | { error: string }>;
+  cquExternalSearch?(args: import("./external-search-contract").ExternalSearchArgs): Promise<import("./external-search-contract").ExternalSearchResult | { error: string }>;
   cquExternalDirectory?(args: import("./external-directory-contract").DirectoryArgs): Promise<import("./external-directory-contract").DirectoryResult | { error: string }>;
   /** Legacy RPC shape retained for existing fixtures/dev services; browser requests
    * authenticate through the application session and native OAuth introspection. */

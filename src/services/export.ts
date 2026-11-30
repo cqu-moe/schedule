@@ -1,5 +1,6 @@
-import { TIME_SLOTS, type CourseEntry, type ExamEntry } from "./cqu-api";
-import { calculateCourseEventTime, formatChinaIso } from "../utils/time";
+import { courseTimes, type CourseEntry, type ExamEntry } from "../domain/schedule";
+import { formatChinaIso } from "../utils/time";
+import type { FormattedEvent } from "../../shared/calendar";
 
 const SEMESTER_RE = /^(\d{4})-(\d{4})学年第(一|二)学期$/;
 
@@ -13,18 +14,6 @@ const CSV_FIELDS = [
   "end_time",
   "week",
 ] as const;
-
-export interface FormattedEvent {
-  name: string;
-  type: "course" | "exam";
-  instructor: string | null;
-  location: string;
-  day_of_week: number | null;
-  start_time: string;
-  end_time: string;
-  week: number | null;
-  experiment_name?: string;
-}
 
 export function semesterShortName(sessionName: string | null): string {
   if (!sessionName) return "";
@@ -52,34 +41,16 @@ export function generateFormattedEvents(
           const position: string = course.position ?? "";
           const location = room || position;
           const dayOfWeek: number = course.day_of_week;
-          const startSession: number = course.start_session;
-          const endSession: number = course.end_session;
-          const weeks: number[] = course.weeks ?? [];
 
-          if (
-            startSession < 1 ||
-            startSession > TIME_SLOTS.length ||
-            endSession < 1 ||
-            endSession > TIME_SLOTS.length
-          ) {
-            continue;
-          }
-
-          const startTimeStr = TIME_SLOTS[startSession - 1][0];
-          const endTimeStr = TIME_SLOTS[endSession - 1][1];
-
-          for (const week of weeks) {
-            const startDate = calculateCourseEventTime(termStart, week, dayOfWeek, startTimeStr);
-            const endDate = calculateCourseEventTime(termStart, week, dayOfWeek, endTimeStr);
-
+          for (const { week, start, end } of courseTimes(termStart, course)) {
             events.push({
               name,
               type: "course",
               instructor,
               location,
               day_of_week: dayOfWeek,
-              start_time: formatChinaIso(startDate),
-              end_time: formatChinaIso(endDate),
+              start_time: formatChinaIso(start),
+              end_time: formatChinaIso(end),
               week,
               ...(course.experiment_name ? { experiment_name: course.experiment_name } : {}),
             });
