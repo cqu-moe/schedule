@@ -18,68 +18,7 @@ const db = drizzle(env.DB);
 // ── DB setup (real D1 from cloudflare:test) ──────────────────────────────────
 
 beforeAll(async () => {
-  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.filter(migration => migration.name.startsWith("0020_")));
-  await env.DB.prepare("DROP TABLE IF EXISTS personal_subscription_setup").run();
-  await env.DB.prepare("DROP TABLE IF EXISTS calendar_links").run();
-  await env.DB.prepare("DROP TABLE IF EXISTS subscriptions").run();
-  await env.DB.prepare(
-    `CREATE TABLE subscriptions (
-      source_course_id text, source_course_name text, reselection_requested_at text,
-      source_version integer NOT NULL DEFAULT 0,
-      external_state text NOT NULL DEFAULT 'active',
-      target_revision integer NOT NULL DEFAULT 0,
-      import_quality text,
-      skipped_count integer NOT NULL DEFAULT 0,
-      id text PRIMARY KEY NOT NULL,
-      user_id text NOT NULL,
-      source_type text NOT NULL,
-      source_id text NOT NULL,
-      source_name text NOT NULL,
-      session_id text,
-      session_name text,
-      semester_start text,
-      is_personal integer NOT NULL DEFAULT 0,
-      is_active integer NOT NULL DEFAULT 1,
-      ics_content text,
-      courses_json text,
-      exams_json text,
-      last_synced_at text,
-      sync_status text NOT NULL DEFAULT 'idle', sync_run_id text, sync_trigger text,
-      sync_requested_at text, sync_started_at text, sync_finished_at text,
-      sync_error_code text, sync_error_message text,
-      session_recovery_attempts integer NOT NULL DEFAULT 0,
-      manual_refresh_at text,
-      created_at text NOT NULL,
-      updated_at text NOT NULL
-    )`,
-  ).run();
-  await env.DB.prepare(
-    `CREATE TABLE calendar_links (
-      id text PRIMARY KEY NOT NULL,
-      subscription_id text NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
-      token text NOT NULL UNIQUE, label text, formats text NOT NULL,
-      personal_view_type text,
-      is_default integer NOT NULL DEFAULT 0,
-      is_active integer NOT NULL DEFAULT 1,
-      created_at text NOT NULL, updated_at text NOT NULL
-    )`,
-  ).run();
-  await env.DB.prepare("DROP TABLE IF EXISTS notification_state").run();
-  await env.DB.prepare(
-    `CREATE TABLE notification_state (
-      user_id text PRIMARY KEY NOT NULL, enabled integer NOT NULL DEFAULT 0,
-      snapshot_json text, snapshot_hash text, pending_notification_json text,
-      created_at text NOT NULL, updated_at text NOT NULL
-    )`,
-  ).run();
-  await env.DB.prepare(`CREATE TABLE personal_subscription_setup (
-    user_id TEXT PRIMARY KEY NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('created','existing')),
-    subscription_ids TEXT NOT NULL DEFAULT '[]', run_id TEXT,
-    dispatch_status TEXT NOT NULL CHECK (dispatch_status IN ('pending','sending','sent','failed')),
-    lease_token TEXT, lease_until INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-  )`).run();
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
 });
 
 /** Full calendar caps (everything granted) for the default test user. */
@@ -618,7 +557,7 @@ describe("processScheduleSyncBatch (consumer)", () => {
   it("keeps a completed sync successful when notification processing fails", async () => {
     const sid = await insertSub({ sourceType: "personal_all", sourceId: "user-1" });
     vi.spyOn(harvestModule, "fetchPersonalHarvest").mockResolvedValue(okHarvest());
-    await env.DB.prepare("DROP TABLE notification_state").run();
+    await env.DB.prepare("ALTER TABLE notification_state RENAME TO unavailable_notification_state").run();
 
     try {
       const { batch, messages } = makeBatch([{ subscriptionId: sid, userId: "user-1" }]);
@@ -630,13 +569,7 @@ describe("processScheduleSyncBatch (consumer)", () => {
       expect(row.lastSyncedAt).not.toBeNull();
       expect(row.syncStatus).toBe("success");
     } finally {
-      await env.DB.prepare(
-        `CREATE TABLE notification_state (
-          user_id text PRIMARY KEY NOT NULL, enabled integer NOT NULL DEFAULT 0,
-          snapshot_json text, snapshot_hash text, pending_notification_json text,
-          created_at text NOT NULL, updated_at text NOT NULL
-        )`,
-      ).run();
+      await env.DB.prepare("ALTER TABLE unavailable_notification_state RENAME TO notification_state").run();
     }
   });
 

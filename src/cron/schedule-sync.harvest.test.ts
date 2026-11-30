@@ -1,6 +1,6 @@
 import type { ScheduleSyncMessage } from "../types/queues";
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { env } from "cloudflare:test";
+import { env, applyD1Migrations } from "cloudflare:test";
 import { drizzle } from "drizzle-orm/d1";
 import { eq } from "drizzle-orm";
 import { notificationState, subscriptions } from "../db/schema";
@@ -20,36 +20,7 @@ const FULL_CAPS = {
 };
 
 beforeAll(async () => {
-  await env.DB.prepare("DROP TABLE IF EXISTS calendar_links").run();
-  await env.DB.prepare("DROP TABLE IF EXISTS subscriptions").run();
-  await env.DB.prepare(
-    `CREATE TABLE subscriptions (
-      source_course_id text, source_course_name text, reselection_requested_at text,
-      source_version integer NOT NULL DEFAULT 0,
-      external_state text NOT NULL DEFAULT 'active',
-      target_revision integer NOT NULL DEFAULT 0,
-      import_quality text,
-      skipped_count integer NOT NULL DEFAULT 0,
-      id text PRIMARY KEY NOT NULL, user_id text NOT NULL, source_type text NOT NULL,
-      source_id text NOT NULL, source_name text NOT NULL, session_id text, session_name text,
-      semester_start text, is_personal integer NOT NULL DEFAULT 0, is_active integer NOT NULL DEFAULT 1,
-      ics_content text, courses_json text, exams_json text, last_synced_at text,
-      sync_status text NOT NULL DEFAULT 'idle', sync_run_id text, sync_trigger text,
-      sync_requested_at text, sync_started_at text, sync_finished_at text,
-      sync_error_code text, sync_error_message text,
-      session_recovery_attempts integer NOT NULL DEFAULT 0,
-      manual_refresh_at text,
-      created_at text NOT NULL, updated_at text NOT NULL
-    )`,
-  ).run();
-  await env.DB.prepare("DROP TABLE IF EXISTS notification_state").run();
-  await env.DB.prepare(
-    `CREATE TABLE notification_state (
-      user_id text PRIMARY KEY NOT NULL, enabled integer NOT NULL DEFAULT 0,
-      snapshot_json text, snapshot_hash text, pending_notification_json text,
-      created_at text NOT NULL, updated_at text NOT NULL
-    )`,
-  ).run();
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
 });
 
 beforeEach(async () => {
@@ -806,11 +777,11 @@ describe("processScheduleSyncBatch — capacity wait (BROWSER_BUSY)", () => {
       new HarvestError("BROWSER_BUSY"),
     );
 
-    const run44 = await insertQueuedRunSub({
+    const run = await insertQueuedRunSub({
       syncRequestedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
     });
     const first = makeBatch(
-      [{ subscriptionId: run44.sid, userId: "user-1", runId: run44.runId }],
+      [{ subscriptionId: run.sid, userId: "user-1", runId: run.runId }],
       44,
     );
     await processScheduleSyncBatch(first.batch, testEnv());
@@ -820,17 +791,14 @@ describe("processScheduleSyncBatch — capacity wait (BROWSER_BUSY)", () => {
     expect(delaySeconds).toBeLessThanOrEqual(90);
     expect(first.messages[0].ack).not.toHaveBeenCalled();
 
-    const run45 = await insertQueuedRunSub({
-      syncRequestedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
-    });
     const second = makeBatch(
-      [{ subscriptionId: run45.sid, userId: "user-1", runId: run45.runId }],
+      [{ subscriptionId: run.sid, userId: "user-1", runId: run.runId }],
       45,
     );
     await processScheduleSyncBatch(second.batch, testEnv());
     expect(second.messages[0].retry).not.toHaveBeenCalled();
     expect(second.messages[0].ack).toHaveBeenCalledOnce();
-    const row = await db.select().from(subscriptions).where(eq(subscriptions.id, run45.sid)).get();
+    const row = await db.select().from(subscriptions).where(eq(subscriptions.id, run.sid)).get();
     expect(row?.syncStatus).toBe("error");
     expect(row?.syncErrorCode).toBe("BROWSER_BUSY");
     expect(row?.syncErrorMessage).not.toContain("排队");
