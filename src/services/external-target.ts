@@ -1,6 +1,6 @@
 import type { Env } from "../types";
 import type { ExternalSearchResult } from "./external-search-contract";
-import { EntitlementError } from "../middleware/entitlements";
+import { EntitlementError } from "./entitlements";
 
 type Search = Exclude<ExternalSearchResult, { sourceType: "department" }>;
 interface Selection { userId: string; expiresAt: number; search: Search }

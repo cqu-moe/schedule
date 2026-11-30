@@ -4,7 +4,7 @@ import {
   assertFlag,
   assertQuota,
 } from "./entitlements";
-import type { CalendarCaps } from "../services/auth-rpc";
+import type { CalendarCaps } from "./auth-rpc";
 
 /** Build a CalendarCaps with overrides on top of a permissive baseline. */
 function caps(overrides: Partial<CalendarCaps> = {}): CalendarCaps {
@@ -12,6 +12,7 @@ function caps(overrides: Partial<CalendarCaps> = {}): CalendarCaps {
     sync: true,
     external: true,
     share: true,
+    change_notification: true,
     sub_limit: 10,
     share_limit: 20,
     sync_interval: 60,

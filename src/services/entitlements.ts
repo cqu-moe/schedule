@@ -1,6 +1,5 @@
-import type { CalendarCaps } from "../services/auth-rpc";
-import { resolveQuota } from "../services/auth-rpc";
-import { errorResponse } from "../utils/error";
+import type { CalendarCaps } from "./auth-rpc";
+import { resolveQuota } from "./auth-rpc";
 
 /**
  * Thrown when a request fails a caps-based entitlement check. Routes catch this
@@ -15,14 +14,6 @@ export class EntitlementError extends Error {
     super(message);
     this.name = "EntitlementError";
   }
-}
-
-/** Map an EntitlementError to its JSON error response; rethrow anything else. */
-export function entitlementErrorResponse(error: unknown): Response {
-  if (error instanceof EntitlementError) {
-    return errorResponse(error.code, error.message, error.status);
-  }
-  throw error;
 }
 
 /** Boolean feature flags in CalendarCaps. */

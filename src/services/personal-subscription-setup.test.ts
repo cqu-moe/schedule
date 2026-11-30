@@ -7,7 +7,7 @@ import {
   personalSubscriptionSetup,
   subscriptions,
 } from "../db/schema";
-import { EntitlementError } from "../middleware/entitlements";
+import { EntitlementError } from "./entitlements";
 import type { CalendarCaps } from "./auth-rpc";
 import {
   getPersonalSetup,

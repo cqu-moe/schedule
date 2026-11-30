@@ -14,8 +14,8 @@ import {
   type SourceType,
 } from "../../../shared/subscription";
 import type { SessionEnv } from "../../middleware/session";
-import { assertFlag, assertQuota, EntitlementError, entitlementErrorResponse } from "../../middleware/entitlements";
-import { errorResponse } from "../../utils/error";
+import { EntitlementError } from "../../services/entitlements";
+import { entitlementErrorResponse, errorResponse } from "../../utils/error";
 import { reselectExternalCourse } from "../../services/external-reselection";
 import { createExternalSubscription } from "../../services/external-subscriptions";
 import {
@@ -55,7 +55,6 @@ import { toLinkSummary } from "../../services/links";
 const app = new Hono<SessionEnv>();
 
 const SOURCE_TYPE_SET: ReadonlySet<string> = new Set<string>(SOURCE_TYPES);
-
 
 type SubscriptionOperation =
   | "create"

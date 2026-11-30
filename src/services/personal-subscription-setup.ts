@@ -1,6 +1,6 @@
 import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync-timing";
 import { drizzle } from "drizzle-orm/d1";
-import { EntitlementError } from "../middleware/entitlements";
+import { EntitlementError } from "./entitlements";
 import { LINK_FORMATS } from "../../shared/subscription";
 import { generateUniqueToken, linkTokenExists } from "../utils/token";
 import { resolveQuota, type CalendarCaps } from "./auth-rpc";

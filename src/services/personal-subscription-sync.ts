@@ -1,6 +1,6 @@
 import { MANUAL_REFRESH_COOLDOWN_MS } from "../../shared/sync-timing";
 import type { PersonalScheduleData } from "../domain/schedule";
-import { EntitlementError } from "../middleware/entitlements";
+import { EntitlementError } from "./entitlements";
 import type { Env } from "../types";
 import type { CalendarCaps, CquBindStatus } from "./auth-rpc";
 import { personalSubscriptionMode } from "../config/personal-subscription-mode";

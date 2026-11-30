@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { Env } from "../types";
 import { subscriptions } from "../db/schema";
 import type { CalendarCaps, CquBindStatus } from "./auth-rpc";
-import { assertFlag, EntitlementError } from "../middleware/entitlements";
+import { assertFlag, EntitlementError } from "./entitlements";
 import { externalAvailability } from "../config/external-availability";
 import { resolveExternalSelection } from "./external-target";
 import { markSyncError } from "./sync-status";

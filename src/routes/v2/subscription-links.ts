@@ -7,8 +7,8 @@ import {
 } from "../../db/schema";
 import { PERSONAL_SOURCE_TYPES, type PersonalViewType } from "../../../shared/subscription";
 import type { SessionEnv } from "../../middleware/session";
-import { assertFlag, assertQuota, entitlementErrorResponse } from "../../middleware/entitlements";
-import { errorResponse } from "../../utils/error";
+import { assertFlag, assertQuota } from "../../services/entitlements";
+import { entitlementErrorResponse, errorResponse } from "../../utils/error";
 import { generateUniqueToken, linkTokenExists } from "../../utils/token";
 import { parseFormats, buildCalendarUrl, toLinkSummary } from "../../services/links";
 import { listPersonalViews, resolveOwnedSubscription } from "../../services/personal-subscription-views";

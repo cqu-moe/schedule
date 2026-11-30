@@ -15,6 +15,11 @@ const violations = []
 const excluded = ['**/__tests__/**', '**/*.test.*', '**/*.d.ts', '**/test-utils/**', '**/test-utils.tsx', '**/test-setup.tsx']
 const relativePath = file => path.relative('.', file).split(path.sep).join('/')
 const productRoot = file => projects.find(([root]) => file.startsWith(root + '/'))?.[0]
+// Worker composition roots may import anything below them. Everything else
+// under src/ must stay unaware of HTTP routing, the cron entrypoint, Hono
+// middleware, and the Worker entry module.
+const workerUpperLayers = ['src/routes/', 'src/cron/', 'src/middleware/']
+const isWorkerUpperLayer = file => file === 'src/index.ts' || workerUpperLayers.some(layer => file.startsWith(layer))
 for (const [root, configFile] of projects) {
   const config = ts.readConfigFile(configFile, ts.sys.readFile)
   if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, '\n'))
@@ -33,6 +38,9 @@ for (const [root, configFile] of projects) {
           const dependency = relativePath(target.resolvedFileName)
           if (!dependency.split('/').includes('node_modules') && !dependency.endsWith('.d.ts')) {
             deps.add(dependency)
+            if (file.startsWith('src/') && !isWorkerUpperLayer(file) && isWorkerUpperLayer(dependency)) {
+              violations.push(`${file} -> ${dependency}: lower Worker modules must not import routes, cron, middleware or the entry module`)
+            }
             const targetRoot = productRoot(dependency)
             if (targetRoot !== root && targetRoot !== 'shared') {
               violations.push(`${file} -> ${dependency}: product code can share contracts through shared/`)

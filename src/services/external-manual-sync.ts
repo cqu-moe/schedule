@@ -2,7 +2,7 @@ import { MANUAL_REFRESH_COOLDOWN_MS } from "../../shared/sync-timing";
 import { drizzle } from "drizzle-orm/d1";
 import { externalAvailability } from "../config/external-availability";
 import type { ExternalSourceType } from "../../shared/subscription";
-import { EntitlementError } from "../middleware/entitlements";
+import { EntitlementError } from "./entitlements";
 import { chinaCalendarDay } from "../utils/time";
 import type { CalendarCaps, CquBindStatus } from "./auth-rpc";
 import { resolveQuota } from "./auth-rpc";

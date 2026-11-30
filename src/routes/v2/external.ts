@@ -1,12 +1,12 @@
 import { Hono, type Context } from "hono";
 import type { SessionEnv } from "../../middleware/session";
-import { assertFlag, EntitlementError, entitlementErrorResponse } from "../../middleware/entitlements";
+import { assertFlag, EntitlementError } from "../../services/entitlements";
 import { externalAvailability } from "../../config/external-availability";
 import { findDepartment, searchExternal } from "../../services/external-search";
 import { issueExternalSelection, resolveExternalCourseSelection } from "../../services/external-target";
 import { expireCourseSubscriptions, type CourseTermObservation } from "../../services/external-term";
 import type { Env } from "../../types";
-import { errorResponse } from "../../utils/error";
+import { entitlementErrorResponse, errorResponse } from "../../utils/error";
 
 const app = new Hono<SessionEnv>();
 

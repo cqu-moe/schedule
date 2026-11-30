@@ -5,7 +5,7 @@ import { calendarLinks, subscriptions } from "../db/schema";
 import { LINK_FORMATS, type ExternalSourceType } from "../../shared/subscription";
 import type { CalendarCaps, CquBindStatus } from "./auth-rpc";
 import { resolveQuota } from "./auth-rpc";
-import { assertFlag, EntitlementError } from "../middleware/entitlements";
+import { assertFlag, EntitlementError } from "./entitlements";
 import { externalAvailability } from "../config/external-availability";
 import { resolveExternalSelection } from "./external-target";
 import { captureScheduleSyncStarted, captureScheduleSyncTerminal } from "../lib/sync-telemetry";
