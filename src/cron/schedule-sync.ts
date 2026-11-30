@@ -17,7 +17,7 @@ import {
 } from "../db/schema";
 import type { Env } from "../types";
 import type { CalendarCaps } from "../services/auth-rpc";
-import { CAPS_TTL } from "../middleware/session";
+import { readCalendarCaps } from "../services/calendar-caps";
 import { spreadEnqueue, SpreadEnqueueError } from "../utils/queue";
 import { fetchPersonalHarvest, HarvestError } from "../services/cqu-harvest";
 import {
@@ -172,7 +172,7 @@ async function enqueueRegularScheduleSync(env: Env, lifecycle?: ExecutionContext
     ) continue;
     let caps = capsCache.get(sub.userId);
     if (caps === undefined) {
-      caps = await readCaps(env, sub.userId);
+      caps = await readCalendarCaps(env, sub.userId);
       capsCache.set(sub.userId, caps);
     }
 
@@ -329,41 +329,6 @@ async function enqueueRegularScheduleSync(env: Env, lifecycle?: ExecutionContext
       message: `Enqueued ${due.length}/${allSubs.length} due subscriptions`,
     }),
   );
-}
-
-/**
- * Read a user's calendar caps for offline (cron) scheduling + entitlement.
- *
- * Fast path: the `caps:<userId>` KV entry written by the session middleware on
- * login. On a cache miss (the 10min caps TTL expired while the user was inactive)
- * refresh from the auth RPC ({@link AuthService.getCaps}) and re-cache, so a
- * configured short interval (and a revoked flag) keep being honored offline.
- * Returns `null` only when no caps are resolvable at all.
- */
-async function readCaps(env: Env, userId: string): Promise<CalendarCaps | null> {
-  try {
-    const cached = await env.CACHE.get(`caps:${userId}`, "json");
-    if (cached) return cached as CalendarCaps;
-  } catch {
-    // ignore and try the RPC refresh below
-  }
-
-  try {
-    const caps = await env.AUTH?.getCaps?.({
-      clientId: env.CALENDAR_CLIENT_ID,
-      clientSecret: env.CALENDAR_CLIENT_SECRET,
-      userId,
-    });
-    if (caps?.calendar) {
-      await env.CACHE.put(`caps:${userId}`, JSON.stringify(caps.calendar), {
-        expirationTtl: CAPS_TTL,
-      }).catch(() => {});
-      return caps.calendar;
-    }
-  } catch {
-    // fall through to null
-  }
-  return null;
 }
 
 /** Resolve `sync_interval` (minutes) from caps, falling back to the conservative default. */
@@ -592,7 +557,7 @@ export async function processScheduleSyncBatch(
         }
         executionStartedAt = runningAt;
 
-        const caps = await readCaps(env, userId);
+        const caps = await readCalendarCaps(env, userId);
 
         // Entitlement gate (all triggers): a revoked calendar cap stops syncing
         // existing subscriptions — including messages enqueued before a downgrade
