@@ -14,7 +14,6 @@ import {
 } from "../../db/schema";
 import type { SessionEnv } from "../../middleware/session";
 import { assertFlag, assertQuota, EntitlementError } from "../../middleware/entitlements";
-import { resolveQuota } from "../../services/auth-rpc";
 import { errorResponse } from "../../utils/error";
 import { reselectExternalCourse } from "../../services/external-reselection";
 import { createExternalSubscription } from "../../services/external-subscriptions";
@@ -26,7 +25,6 @@ import {
 import { externalUnavailableResponse } from "../../config/external-availability";
 import { generateUniqueToken, linkTokenExists } from "../../utils/token";
 import { parseFormats, buildCalendarUrl } from "../../services/links";
-import { CHINA_TZ_OFFSET_MS } from "../../utils/time";
 import type { ScheduleSyncMessage } from "../../types/queues";
 import { markSyncError, queueSyncRuns } from "../../services/sync-status";
 import {
@@ -45,6 +43,7 @@ import {
   ManualRefreshCooldownError,
   requestPersonalSync,
 } from "../../services/personal-subscription-sync";
+import { readPersonalRefreshQuota } from "../../services/personal-refresh-quota";
 import { clearHarvestCache } from "../../services/cqu-harvest";
 import { captureScheduleEvent } from "../../lib/posthog";
 import {
@@ -661,17 +660,9 @@ app.post("/:sid/syncs", async (c) => {
   // 低于上限就放行，导致轻微超额（与 sub_limit/share_limit 一致的软限制取舍）。
   // 这是防滥用的软门槛，单次超额代价有限（多几次上游同步）；如需严格保证再换
   // D1/Durable Object 原子计数。
-  const limit = resolveQuota(caps.manual_refresh);
-  const dayKey = chinaDateKey(new Date());
-  const counterKey = `refresh:${user.id}:${dayKey}`;
-
-  let used = 0;
-  if (limit !== Infinity) {
-    const raw = await c.env.CACHE.get(counterKey);
-    used = raw ? Number(raw) || 0 : 0;
-    if (used >= limit) {
-      return errorResponse("RATE_LIMITED", "今日手动刷新次数已达上限", 429);
-    }
+  const quota = await readPersonalRefreshQuota(c.env.CACHE, user.id, caps.manual_refresh);
+  if (quota.exhausted) {
+    return errorResponse("RATE_LIMITED", "今日手动刷新次数已达上限", 429);
   }
 
   // One personal harvest already returns both courses and exams, so the three
@@ -767,11 +758,7 @@ app.post("/:sid/syncs", async (c) => {
 
   // Increment the daily counter (best-effort). TTL covers the rest of the day
   // plus a margin; an exact midnight rollover is not required for a soft quota.
-  if (limit !== Infinity) {
-    await c.env.CACHE.put(counterKey, String(used + 1), {
-      expirationTtl: 60 * 60 * 25,
-    }).catch(() => {});
-  }
+  await quota.recordQueued();
 
   console.log(
     JSON.stringify({
@@ -807,11 +794,6 @@ function manualRefreshCooldownResponse(lastRefreshAt: string, now: Date): Respon
     },
     { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } },
   );
-}
-
-/** China-local date key (YYYY-MM-DD) for the per-day refresh counter. */
-function chinaDateKey(now: Date): string {
-  return new Date(now.getTime() + CHINA_TZ_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 // ════════════════════════════════════════════════════════════════════════════

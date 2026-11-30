@@ -1,5 +1,10 @@
 export const CHINA_TZ_OFFSET_MS = 8 * 60 * 60 * 1000;
 
+/** Calendar day in China (UTC+8), independent of the runtime's local timezone. */
+export function chinaCalendarDay(date: Date): string {
+  return new Date(date.getTime() + CHINA_TZ_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 export function formatChinaIso(utcDate: Date): string {
   const china = new Date(utcDate.getTime() + CHINA_TZ_OFFSET_MS);
   const y = china.getUTCFullYear();

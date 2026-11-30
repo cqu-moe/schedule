@@ -2,7 +2,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { externalAvailability } from "../config/external-availability";
 import type { ExternalSourceType } from "../db/schema";
 import { EntitlementError } from "../middleware/entitlements";
-import { CHINA_TZ_OFFSET_MS } from "../utils/time";
+import { chinaCalendarDay } from "../utils/time";
 import type { CalendarCaps, CquBindStatus } from "./auth-rpc";
 import { resolveQuota } from "./auth-rpc";
 import { markSyncError } from "./sync-status";
@@ -42,10 +42,6 @@ interface ExternalManualSubscription {
   manual_refresh_at: string | null;
 }
 
-export function externalManualQuotaDate(now = new Date()): string {
-  return new Date(now.getTime() + CHINA_TZ_OFFSET_MS).toISOString().slice(0, 10);
-}
-
 export async function getExternalManualRemaining(
   env: Env,
   userId: string,
@@ -58,7 +54,7 @@ export async function getExternalManualRemaining(
 
   const usage = await env.DB.prepare(
     "SELECT used_count FROM external_manual_refresh_usage WHERE user_id=? AND quota_date=?",
-  ).bind(userId, externalManualQuotaDate(now)).first<{ used_count: number }>();
+  ).bind(userId, chinaCalendarDay(now)).first<{ used_count: number }>();
   return Math.max(limit - (usage?.used_count ?? 0), 0);
 }
 
@@ -139,7 +135,7 @@ export async function requestExternalManualSync(
 ): Promise<ExternalManualSyncResult> {
   const nowDate = new Date();
   const now = nowDate.toISOString();
-  const quotaDate = externalManualQuotaDate(nowDate);
+  const quotaDate = chinaCalendarDay(nowDate);
   const cooldownCutoff = new Date(nowDate.getTime() - MANUAL_REFRESH_COOLDOWN_MS).toISOString();
   let sub = await readSubscription(env, userId, subscriptionId);
   if (!sub) throw new EntitlementError("NOT_FOUND", 404, "订阅不存在");
