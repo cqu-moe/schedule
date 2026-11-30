@@ -20,6 +20,28 @@ const productRoot = file => projects.find(([root]) => file.startsWith(root + '/'
 // middleware, and the Worker entry module.
 const workerUpperLayers = ['src/routes/', 'src/cron/', 'src/middleware/']
 const isWorkerUpperLayer = file => file === 'src/index.ts' || workerUpperLayers.some(layer => file.startsWith(layer))
+
+function isTypeOnlyReference(node) {
+  if (ts.isImportTypeNode(node) || node.isTypeOnly || node.importClause?.isTypeOnly) return true
+  const bindings = node.importClause?.namedBindings ?? node.exportClause
+  return !node.importClause?.name && bindings?.elements?.length > 0 &&
+    bindings.elements.every(element => element.isTypeOnly)
+}
+
+function moduleSpecifier(node) {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier
+  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) return node.argument.literal
+  if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+    return node.moduleReference.expression
+  }
+  if (ts.isCallExpression(node)) {
+    const callee = node.expression
+    if (callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require')) {
+      return node.arguments[0]
+    }
+  }
+}
+
 for (const [root, configFile] of projects) {
   const config = ts.readConfigFile(configFile, ts.sys.readFile)
   if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, '\n'))
@@ -28,25 +50,26 @@ for (const [root, configFile] of projects) {
     const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
     const deps = new Set()
     function visit(node) {
-      let specifier
-      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) specifier = node.moduleSpecifier
-      if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) specifier = node.argument.literal
-      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) specifier = node.arguments[0]
+      const specifier = moduleSpecifier(node)
       if (specifier && ts.isStringLiteralLike(specifier)) {
         const target = ts.resolveModuleName(specifier.text, path.resolve(file), options, ts.sys).resolvedModule
-        if (target) {
-          const dependency = relativePath(target.resolvedFileName)
-          if (!dependency.split('/').includes('node_modules') && !dependency.endsWith('.d.ts')) {
-            deps.add(dependency)
-            if (file.startsWith('src/') && !isWorkerUpperLayer(file) && isWorkerUpperLayer(dependency)) {
-              violations.push(`${file} -> ${dependency}: lower Worker modules must not import routes, cron, middleware or the entry module`)
-            }
-            const targetRoot = productRoot(dependency)
-            if (targetRoot !== root && targetRoot !== 'shared') {
-              violations.push(`${file} -> ${dependency}: product code can share contracts through shared/`)
-            }
+        const dependency = target && relativePath(target.resolvedFileName)
+        const localSource = dependency && !dependency.split('/').includes('node_modules') && !dependency.endsWith('.d.ts')
+        if (root === 'shared' && !localSource && !isTypeOnlyReference(node)) {
+          violations.push(`${file} -> ${specifier.text}: shared runtime dependency must resolve within shared/`)
+        }
+        if (localSource) {
+          deps.add(dependency)
+          if (file.startsWith('src/') && !isWorkerUpperLayer(file) && isWorkerUpperLayer(dependency)) {
+            violations.push(`${file} -> ${dependency}: lower Worker modules must not import routes, cron, middleware or the entry module`)
+          }
+          const targetRoot = productRoot(dependency)
+          if (targetRoot !== root && targetRoot !== 'shared') {
+            violations.push(`${file} -> ${dependency}: product code can share contracts through shared/`)
           }
         }
+      } else if (specifier && root === 'shared' && !isTypeOnlyReference(node)) {
+        violations.push(`${file}: shared runtime dependency must use a literal module specifier`)
       }
       ts.forEachChild(node, visit)
     }
