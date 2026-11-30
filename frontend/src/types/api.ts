@@ -1,5 +1,6 @@
 import type { ExternalSourceType, LinkFormat, PublicSourceType } from '../../../shared/subscription'
 import type { PersonalSetupSummary } from '../../../shared/personal-setup'
+import type { CalendarCaps, CquBindStatus, SessionUser } from '../../../shared/session'
 
 export type { CalendarData, FormattedEvent } from '../../../shared/calendar'
 export type { ExternalSourceType, LinkFormat, PublicSourceType as SourceType } from '../../../shared/subscription'
@@ -8,28 +9,9 @@ export type {
   PersonalSetupDispatchStatus,
   PersonalSetupSummary,
 } from '../../../shared/personal-setup'
+export type { CalendarCaps, CquBindStatus, SessionUser } from '../../../shared/session'
 
 // ── v2 session / identity types ──────────────────────────────────────────────
-
-export interface SessionUser {
-  id: string
-  name: string
-  email: string
-  role: string
-}
-
-export interface CalendarCaps {
-  sync: boolean
-  external: boolean
-  share: boolean
-  change_notification: boolean
-  sub_limit: number | null
-  share_limit: number | null
-  sync_interval: number | null
-  manual_refresh: number | null
-  external_sync_interval?: number
-  external_manual_refresh?: number | null
-}
 
 export interface NotificationSettings {
   eligible: boolean
@@ -48,8 +30,6 @@ export interface MeResponse {
    */
   cquBindStatus?: CquBindStatus
 }
-
-export type CquBindStatus = 'pending' | 'active' | 'revoked' | 'deleting' | 'unbound'
 
 // ── v2 link / subscription types ─────────────────────────────────────────────
 
