@@ -42,7 +42,7 @@ import ShareLinksDialog from '@/components/ShareLinksDialog'
 import { DashboardMetaSkeleton, LoadingRegion, SubscriptionListSkeleton } from '@/components/LoadingSkeletons'
 import { useButtonFeedback, type ButtonState } from '@/hooks/useButtonFeedback'
 import { usePersonalSetup } from '@/hooks/usePersonalSetup'
-import { defaultLink } from '@/hooks/useSubscriptions'
+import { defaultLink, deriveSubscriptionQuota } from '@/hooks/useSubscriptions'
 import { deriveFirstSyncPhase } from '@/lib/first-sync-state'
 import { captureScheduleEvent } from '@/lib/posthog'
 import { useSession } from '@/providers/app'
@@ -476,15 +476,8 @@ export default function Dashboard() {
 
   const subscriptions = data.subscriptions
   const count = subscriptions.length
-  const creationCount = subscriptions.filter(sub => sub.source_version === 1).length
-  const subLimit = session.quota('sub_limit')
-  const atLimit = subLimit !== null && creationCount >= subLimit
-  const shareLimit = session.quota('share_limit')
-  const shareLinkCount = subscriptions.reduce(
-    (sum, sub) => sum + sub.links.filter((l) => !l.is_default).length,
-    0,
-  )
-  const atShareLimit = shareLimit !== null && shareLinkCount >= shareLimit
+  const { atLimit, atShareLimit, creationCount, shareLinkCount } =
+    deriveSubscriptionQuota(subscriptions, session.quota)
   const personalSubs = subscriptions.filter((s) => s.is_personal)
   const canManualRefresh = session.quota('manual_refresh') !== 0
   const externalManualRemaining = data.manualRemaining
@@ -944,7 +937,7 @@ export default function Dashboard() {
               : `${count} 个订阅`}
         </p>
         {!loading && !loadError && <p className="dash-sync-status">
-          外部订阅额度 {creationCount} / {subLimit ?? '无限'}
+          外部订阅额度 {creationCount} / {session.quota('sub_limit') ?? '无限'}
         </p>}
         <p className={session.can('sync') ? 'dash-sync-status is-on' : 'dash-sync-status'}>
           <span className="dash-status-dot" aria-hidden="true" />
