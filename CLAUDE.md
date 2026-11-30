@@ -64,7 +64,8 @@ GitHub: https://github.com/cqu-moe/schedule-cloudflare (Private)
 ### CQU API
 - CQU API 的 `roomName` 和 `position` 字段语义不固定：`roomName` 可能是课程名（如"杨氏弹性模量的测量"），`position` 可能是教室编号（如"DS1417"）；`parseCourses()` 用 `ROOM_CODE_REGEX` (`/^[A-E][A-Z\d主理研二]\d/`) 智能选取教室编号，不匹配时 `console.warn` 记录
 - CQU SSO/jwxt 逆向文档: `../cqu-api-endpoint-collection/systems/auth/` 和 `../cqu-api-endpoint-collection/systems/jwxt/`
-- `CQUAPIClient.request<T>()` 是泛型方法，CQU API 响应接口定义在 cqu-api.ts 内部（不导出），只覆盖代码实际访问的字段
+- `cqu-api.ts` 只保留课表/考试解析器与共享类型，学校数据统一经 `AUTH` 的 `cquHarvest`、`cquExternalSearch`、`cquExternalCapture` RPC 获取，不直接请求 `my.cqu.edu.cn`
+- CQU API 响应接口定义在 `cqu-api.ts` 并导出给采集解析路径，只覆盖代码实际访问的字段
 - CQU SSO `captchaId` 始终存在于登录页 HTML 中，不代表需要验证码；须调用 `findCaptchaCount` API 判断
 
 ### API 设计
@@ -138,7 +139,7 @@ GitHub: https://github.com/cqu-moe/schedule-cloudflare (Private)
 - `src/routes/validation.test.ts` — 输入验证测试
 - `src/cron/` — 定时任务 producer + queue consumer (token-refresh, schedule-sync)
 - `src/types/` — 类型声明补充 (headers.d.ts: Workers runtime API 类型)
-- `src/utils/` — 共享工具 (token.ts: token 生成, time.ts: 中国时区格式化, error.ts: `errorResponse()` + `handleCquApiError()`, encoding.ts: Base64 编码, queue.ts: `spreadEnqueue` 分批入队)
+- `src/utils/` — 共享工具 (token.ts: token 生成, time.ts: 中国时区格式化, error.ts: `errorResponse()`, encoding.ts: Base64 编码, queue.ts: `spreadEnqueue` 分批入队)
 - `frontend/` — Vue 前端 (独立 npm 项目)
 - `frontend/vitest.config.ts` — 前端测试配置 (jsdom, @/ alias)
 - `frontend/src/test-setup.ts` — 全局 mock (clipboard, hCaptcha, shadcn stubs)

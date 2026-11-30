@@ -10,7 +10,7 @@ export const EXTERNAL_UNAVAILABLE_MESSAGE = "外部订阅功能暂不可用";
 
 /**
  * 当外部功能软禁用时返回的统一 503 响应;未禁用时返回 null(放行)。
- * 503 表达"暂时性不可用",与 handleCquApiError 对 WAF 的语义一致,但不提原因。
+ * 503 表达"暂时性不可用",与现行外部课表错误响应的语义一致,但不提原因。
  */
 export function externalUnavailableResponse(): Response | null {
   if (!EXTERNAL_DISABLED) return null;
