@@ -1,3 +1,4 @@
+import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync-timing";
 import type { ScheduleSyncMessage, ScheduleNotificationMessageV1 } from "../types/queues";
 import { createScheduleNotificationMessages } from "../services/schedule-email";
 import { externalAvailability } from "../config/external-availability";
@@ -242,7 +243,7 @@ async function enqueueRegularScheduleSync(env: Env, lifecycle?: ExecutionContext
     const activeRunAge = sub.syncRequestedAt ? now - Date.parse(sub.syncRequestedAt) : Infinity;
     const hasActiveRun = (sub.syncStatus === "queued" || sub.syncStatus === "running")
       && Number.isFinite(activeRunAge)
-      && activeRunAge < 2 * 60 * 60_000;
+      && activeRunAge < ACTIVE_SYNC_RUN_WINDOW_MS;
     if (!hasActiveRun && isDue(sub.lastSyncedAt, capsSyncInterval(caps), now)) {
       if (sub.sourceType === "personal") {
         const claim = await claimSubscriptionRun(env.DB, sub.id, "cron", new Date(now).toISOString());

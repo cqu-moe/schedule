@@ -1,3 +1,4 @@
+import { MANUAL_REFRESH_COOLDOWN_MS } from "../../shared/sync-timing";
 import type { PersonalScheduleData } from "../domain/schedule";
 import { EntitlementError } from "../middleware/entitlements";
 import type { Env } from "../types";
@@ -21,7 +22,6 @@ import {
   preGenerateIcs,
 } from "./sync";
 
-const MANUAL_REFRESH_COOLDOWN_MS = 5 * 60_000;
 
 export class ManualRefreshCooldownError extends Error {
   constructor(readonly manualRefreshAt: string) {

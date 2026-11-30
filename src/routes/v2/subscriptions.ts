@@ -1,3 +1,4 @@
+import { MANUAL_REFRESH_COOLDOWN_MS } from "../../../shared/sync-timing";
 import { Hono } from "hono";
 import { drizzle } from "drizzle-orm/d1";
 import { eq, and, desc, asc, sql, inArray, isNull, lte, ne, or } from "drizzle-orm";
@@ -55,7 +56,6 @@ const app = new Hono<SessionEnv>();
 
 /** Max length for a user-supplied link label. */
 const LABEL_MAX_LEN = 100;
-const MANUAL_REFRESH_COOLDOWN_MS = 5 * 60_000;
 
 const SOURCE_TYPE_SET: ReadonlySet<string> = new Set<string>(SOURCE_TYPES);
 

@@ -1,3 +1,4 @@
+import { ACTIVE_SYNC_RUN_WINDOW_MS, MANUAL_REFRESH_COOLDOWN_MS } from '../../../shared/sync-timing'
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import {
@@ -84,9 +85,6 @@ const RATE_LIMIT_POLL_INTERVAL = 5000
 const RATE_LIMIT_BACKOFF_WINDOW = 60_000
 const POLL_TIMEOUT = 30_000
 const POLL_ACTIVE_TIMEOUT = 15 * 60_000
-// Mirrors the backend's active-run limit, including the hourly dispatch window.
-const POLL_QUEUED_TIMEOUT = 2 * 60 * 60_000
-const MANUAL_REFRESH_COOLDOWN_MS = 5 * 60_000
 
 function sourceTypeLabel(type: SourceType): string {
   return SOURCE_TYPE_LABELS[type] || type
@@ -382,7 +380,7 @@ export default function Dashboard() {
         const requestedAt = Date.parse(sub.sync_requested_at ?? '')
         const queuedSince =
           Number.isFinite(requestedAt) && requestedAt <= now ? requestedAt : pending.startedAt
-        if (now - queuedSince >= POLL_QUEUED_TIMEOUT) timedOutIds.push(id)
+        if (now - queuedSince >= ACTIVE_SYNC_RUN_WINDOW_MS) timedOutIds.push(id)
         continue
       }
       if (isSameRun && sub.sync_status === 'running') {

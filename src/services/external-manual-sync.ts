@@ -1,3 +1,4 @@
+import { MANUAL_REFRESH_COOLDOWN_MS } from "../../shared/sync-timing";
 import { drizzle } from "drizzle-orm/d1";
 import { externalAvailability } from "../config/external-availability";
 import type { ExternalSourceType } from "../db/schema";
@@ -12,7 +13,6 @@ import {
 } from "../lib/sync-telemetry";
 import type { Env } from "../types";
 
-const MANUAL_REFRESH_COOLDOWN_MS = 5 * 60_000;
 
 export class ExternalManualRefreshCooldownError extends Error {
   constructor(readonly manualRefreshAt: string) {

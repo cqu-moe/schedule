@@ -1,3 +1,4 @@
+import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync-timing";
 import { drizzle } from "drizzle-orm/d1";
 import { EntitlementError } from "../middleware/entitlements";
 import { LINK_FORMATS } from "../db/schema";
@@ -255,7 +256,7 @@ async function prepareCanonicalDefaultSubscriptions(
   const viewIds = PERSONAL_VIEWS.map((definition) => viewsByType.get(definition.sourceType)!);
   if (resourceStatements.length > 0) await env.DB.batch(resourceStatements);
 
-  const activeCutoff = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+  const activeCutoff = new Date(Date.now() - ACTIVE_SYNC_RUN_WINDOW_MS).toISOString();
   const hasActiveRun = (canonical.sync_status === "queued" || canonical.sync_status === "running")
     && canonical.sync_requested_at !== null
     && canonical.sync_requested_at > activeCutoff;
