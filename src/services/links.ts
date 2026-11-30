@@ -7,26 +7,18 @@ function isLinkFormat(value: unknown): value is LinkFormat {
   return typeof value === "string" && LINK_FORMAT_SET.has(value);
 }
 
-/**
- * Build the canonical public URL for a calendar link.
- *
- * Single source of truth for the `/api/v2/calendar/<token>/<resource>` URL
- * shape, shared by the rotation endpoint and any other URL emitter. Returns
- * `null` when `publicUrl` is falsy so callers can omit the field.
- *
- * @param publicUrl - configured `PUBLIC_URL` (trailing slash tolerated)
- * @param token - the link token
- * @param format - optional {@link LinkFormat}; defaults to the `.ics` path
- */
+/** Prefer ICS for calendar clients, then the first recognized format granted by this link. */
 export function buildCalendarUrl(
   publicUrl: string | undefined,
   token: string,
-  format?: LinkFormat,
-): string | null {
-  if (!publicUrl) return null;
+  formatsJson: string,
+): string | undefined {
+  if (!publicUrl) return;
+  const formats = storedFormats(formatsJson);
+  const format = formats.includes("ics") ? "ics" : formats[0];
+  if (!format) return;
   const base = publicUrl.replace(/\/$/, "");
-  const path = CALENDAR_RESOURCE_NAMES[format || "ics"];
-  return `${base}/api/v2/calendar/${token}/${path}`;
+  return `${base}/api/v2/calendar/${token}/${CALENDAR_RESOURCE_NAMES[format]}`;
 }
 
 /**

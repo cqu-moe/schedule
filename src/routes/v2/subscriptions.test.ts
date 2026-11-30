@@ -20,6 +20,7 @@ import type {
 import type { DefaultSubscriptionsResponse } from "../../../shared/personal-setup";
 import * as telemetry from "../../lib/posthog";
 import subscriptionsV2 from "./subscriptions";
+import calendarV2 from "./calendar";
 
 // ── caps presets ─────────────────────────────────────────────────────────────
 
@@ -1111,6 +1112,32 @@ describe("DELETE /api/v2/subscriptions/:sid/links/:lid", () => {
 // ── E6: POST /:sid/links/:lid/rotations ──────────────────────────────────────
 
 describe("POST /api/v2/subscriptions/:sid/links/:lid/rotations", () => {
+  it.each([
+    { formats: ["csv"], resource: "data.csv", mime: "text/csv" },
+    { formats: ["web"], resource: "view.json", mime: "application/json" },
+    { formats: ["csv", "ics"], resource: "calendar.ics", mime: "text/calendar" },
+    { formats: ["retired", "data_json", "csv"], resource: "data.json", mime: "application/json" },
+  ])("returns a usable URL for $formats", async ({ formats, resource, mime }) => {
+    const subId = await insertSub("userA", { sourceType: "room" });
+    const lid = await insertLink(subId, { formats: JSON.stringify(formats) });
+    const response = await buildApp("userA").request(`/${subId}/links/${lid}/rotations`, { method: "POST" });
+    expect(response.status).toBe(201);
+    const { token, url } = await response.json() as { token: string; url: string };
+    expect(url).toBe(`${env.PUBLIC_URL}/api/v2/calendar/${token}/${resource}`);
+    const publicApp = new Hono().route("/api/v2/calendar", calendarV2);
+    const download = await publicApp.request(url, {}, env);
+    expect(download.status).toBe(200);
+    expect(download.headers.get("content-type")?.split(";")[0]).toBe(mime);
+  });
+
+  it("omits the URL when the stored link grants no recognized format", async () => {
+    const subId = await insertSub("userA");
+    const lid = await insertLink(subId, { formats: '["retired"]' });
+    const response = await buildApp("userA").request(`/${subId}/links/${lid}/rotations`, { method: "POST" });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ token: expect.any(String) });
+  });
+
   it("rotates the token: old token gone, new token present → 201", async () => {
     const subId = await insertSub("userA");
     const lid = await insertLink(subId, { token: "old-token" });

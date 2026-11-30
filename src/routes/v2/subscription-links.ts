@@ -331,11 +331,12 @@ app.post("/:sid/links/:lid/rotations", async (c) => {
 
   // Optimistic lock on the read-time token: concurrent rotations of the same
   // link must not both "succeed" while only the last UPDATE lands.
-  const rotated = await db
+  const [rotated] = await db
     .update(calendarLinks)
     .set({ token, updatedAt: now })
-    .where(and(eq(calendarLinks.id, lid), eq(calendarLinks.token, link.token)));
-  if ((rotated.meta?.changes ?? 0) === 0) {
+    .where(and(eq(calendarLinks.id, lid), eq(calendarLinks.token, link.token)))
+    .returning({ formats: calendarLinks.formats });
+  if (!rotated) {
     return errorResponse("LINK_TOKEN_CONFLICT", "Token 刚被其他请求轮换，请重试", 409);
   }
 
@@ -349,13 +350,7 @@ app.post("/:sid/links/:lid/rotations", async (c) => {
     }),
   );
 
-  const responseBody: { token: string; url?: string } = { token };
-  const url = buildCalendarUrl(c.env.PUBLIC_URL, token);
-  if (url) {
-    responseBody.url = url;
-  }
-
-  return c.json(responseBody, 201);
+  return c.json({ token, url: buildCalendarUrl(c.env.PUBLIC_URL, token, rotated.formats) }, 201);
 });
 
 export default app;
