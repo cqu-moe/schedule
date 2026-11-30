@@ -886,6 +886,30 @@ describe("POST /api/v2/subscriptions/:sid/links", () => {
     expect(body.label).toBeNull();
   });
 
+  it("reports one create_link terminal with the owner through the mounted sub-router", async () => {
+    const capture = vi.spyOn(telemetry, "captureScheduleEvent");
+    try {
+      const subId = await insertSub("userA");
+      const app = buildApp("userA");
+
+      const res = await app.request(`/${subId}/links`, jsonBody({ formats: ["ics"] }));
+
+      expect(res.status).toBe(201);
+      const calls = capture.mock.calls.filter(call => call[2] === "schedule_subscription_finished");
+      expect(calls).toHaveLength(1);
+      expect(calls[0][3]).toBe("userA");
+      expect(calls[0][4]).toMatchObject({
+        actor_type: "user",
+        trigger: "user",
+        operation: "create_link",
+        outcome: "success",
+        subscription_id: subId,
+      });
+    } finally {
+      capture.mockRestore();
+    }
+  });
+
   it("without `share` cap → 403 FEATURE_NOT_ENABLED", async () => {
     const subId = await insertSub("userA");
     const app = buildApp("userA", capsWith({ share: false }));

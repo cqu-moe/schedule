@@ -70,3 +70,31 @@ export function linkAllows(formatsJson: string, fmt: LinkFormat): boolean {
     return false;
   }
 }
+
+/** Fields of a calendar_links row needed to build the public link summary. */
+interface LinkSummaryRow {
+  id: string;
+  token: string;
+  label: string | null;
+  formats: string;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+/** Serialize a calendar_links row into the public link summary shape. */
+export function toLinkSummary(link: LinkSummaryRow) {
+  let formats: string[];
+  try {
+    formats = JSON.parse(link.formats) as string[];
+  } catch {
+    formats = [];
+  }
+  return {
+    id: link.id,
+    token: link.token,
+    label: link.label,
+    formats,
+    is_default: link.isDefault,
+    is_active: link.isActive,
+  };
+}
