@@ -759,6 +759,18 @@ describe("DELETE /api/v2/subscriptions/:sid", () => {
 // ── E2: GET /:sid/links and /:sid/links/:lid ─────────────────────────────────
 
 describe("GET /api/v2/subscriptions/:sid/links", () => {
+  it("rejects a canonical id without its all view before creating a link", async () => {
+    const subId = await insertSub("userA", { sourceType: "personal" });
+    const app = buildApp("userA", FULL_CAPS, "active", env.DB, "enabled");
+    const path = `/${subId}/links`;
+    expect((await app.request(`/${subId}`)).status).toBe(404);
+    const create = await app.request(path, jsonBody({ formats: ["ics"] }));
+    expect(create.status).toBe(404);
+    expect(await create.json()).toMatchObject({ detail: { error: { code: "NOT_FOUND" } } });
+    expect((await app.request(path)).status).toBe(404);
+    expect(await db.select().from(calendarLinks).where(eq(calendarLinks.subscriptionId, subId))).toHaveLength(0);
+  });
+
   it("keeps canonical links isolated by the path view id", async () => {
     const owner = await insertCanonicalPersonal("userA");
     const app = buildApp("userA", FULL_CAPS, "active", env.DB, "enabled");
@@ -766,6 +778,9 @@ describe("GET /api/v2/subscriptions/:sid/links", () => {
     const second = await app.request(`/${owner.viewIds[1]}/links`);
     const firstBody = await first.json() as { links: Array<{ token: string }> };
     const secondBody = await second.json() as { links: Array<{ token: string }> };
+    const canonical = await app.request(`/${owner.id}/links`);
+    expect(canonical.status).toBe(200);
+    expect(await canonical.json()).toEqual(firstBody);
     expect(firstBody.links).toHaveLength(1);
     expect(secondBody.links).toHaveLength(1);
     expect(firstBody.links[0].token).not.toBe(secondBody.links[0].token);

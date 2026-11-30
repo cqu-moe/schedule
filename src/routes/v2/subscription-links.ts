@@ -11,7 +11,7 @@ import { assertFlag, assertQuota } from "../../services/entitlements";
 import { entitlementErrorResponse, errorResponse } from "../../utils/error";
 import { generateUniqueToken, linkTokenExists } from "../../utils/token";
 import { parseFormats, buildCalendarUrl, toLinkSummary } from "../../services/links";
-import { listPersonalViews, resolveOwnedSubscription } from "../../services/personal-subscription-views";
+import { resolveOwnedSubscriptionView } from "../../services/personal-subscription-views";
 import { personalSubscriptionMode } from "../../config/personal-subscription-mode";
 
 /** Max length for a user-supplied link label. */
@@ -29,16 +29,11 @@ async function ownedSubscription(
   sid: string,
   userId: string,
 ): Promise<OwnedSubscriptionScope | null> {
-  const resolved = await resolveOwnedSubscription(database, userId, sid);
+  const resolved = await resolveOwnedSubscriptionView(database, userId, sid);
   if (!resolved) return null;
-  let viewType = resolved.view?.sourceType ?? null;
-  if (resolved.subscription.sourceType === "personal" && !viewType) {
-    viewType = (await listPersonalViews(database, resolved.subscription.id))
-      .find((view) => view.sourceType === "personal_all")?.sourceType ?? null;
-  }
   return {
     id: resolved.subscription.id,
-    viewType,
+    viewType: resolved.view?.sourceType ?? null,
     isPersonal: PERSONAL_SOURCE_TYPES.has(resolved.subscription.sourceType),
   };
 }

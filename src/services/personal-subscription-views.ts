@@ -52,6 +52,23 @@ export async function resolveOwnedSubscription(
   return subscription ? { subscription, view: null } : null;
 }
 
+/** A canonical personal id addresses its all view in detail and link-management routes. */
+export async function resolveOwnedSubscriptionView(
+  database: D1Database,
+  userId: string,
+  sid: string,
+): Promise<ResolvedOwnedSubscription | null> {
+  const owner = await resolveOwnedSubscription(database, userId, sid);
+  if (!owner || owner.view || owner.subscription.sourceType !== "personal") return owner;
+
+  const view = await drizzle(database).select().from(personalSubscriptionViews)
+    .where(and(
+      eq(personalSubscriptionViews.subscriptionId, owner.subscription.id),
+      eq(personalSubscriptionViews.sourceType, "personal_all"),
+    )).get();
+  return view ? { subscription: owner.subscription, view } : null;
+}
+
 export async function listPersonalViews(
   database: D1Database,
   subscriptionId: string,

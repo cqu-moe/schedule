@@ -36,6 +36,7 @@ import { dispatchPersonalSetup } from "../../services/personal-setup-dispatch";
 import {
   listPersonalViews,
   resolveOwnedSubscription,
+  resolveOwnedSubscriptionView,
 } from "../../services/personal-subscription-views";
 import { personalSubscriptionMode } from "../../config/personal-subscription-mode";
 import {
@@ -308,16 +309,10 @@ app.get("/:sid", async (c) => {
   const user = c.get("user");
   const sid = c.req.param("sid");
   const db = drizzle(c.env.DB);
-  const resolved = await resolveOwnedSubscription(c.env.DB, user.id, sid);
+  const resolved = await resolveOwnedSubscriptionView(c.env.DB, user.id, sid);
   if (!resolved) return errorResponse("NOT_FOUND", "订阅不存在", 404);
 
-  const sub = resolved.subscription;
-  let view = resolved.view;
-  if (sub.sourceType === "personal" && !view) {
-    view = (await listPersonalViews(c.env.DB, sub.id))
-      .find((candidate) => candidate.sourceType === "personal_all") ?? null;
-    if (!view) return errorResponse("NOT_FOUND", "订阅不存在", 404);
-  }
+  const { subscription: sub, view } = resolved;
 
   const links = await db
     .select()
