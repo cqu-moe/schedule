@@ -1,4 +1,4 @@
-import type { ExternalSourceType } from "../db/schema";
+import type { ExternalSourceType } from "../../shared/subscription";
 import type { CourseEntry } from "../domain/schedule";
 import { generateCoursesIcs, mergeIcs } from "./ics";
 import type { SyncResult } from "./sync";

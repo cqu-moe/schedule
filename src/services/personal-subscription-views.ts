@@ -6,12 +6,18 @@ import {
   type PersonalSubscriptionView,
   type Subscription,
 } from "../db/schema";
+import { PERSONAL_VIEW_TYPES, type PersonalViewType } from "../../shared/subscription";
 
-export const PERSONAL_VIEWS = [
-  { sourceType: "personal_all", sourceName: "我的全部课表" },
-  { sourceType: "personal_courses", sourceName: "我的课程" },
-  { sourceType: "personal_exams", sourceName: "我的考试" },
-] as const;
+const PERSONAL_VIEW_SOURCE_NAMES = {
+  personal_all: "我的全部课表",
+  personal_courses: "我的课程",
+  personal_exams: "我的考试",
+} as const satisfies Record<PersonalViewType, string>;
+
+/** 固定的三个个人视图，顺序由共享的 PERSONAL_VIEW_TYPES 决定。 */
+export const PERSONAL_VIEWS: readonly { sourceType: PersonalViewType; sourceName: string }[] = PERSONAL_VIEW_TYPES.map(
+  (sourceType) => ({ sourceType, sourceName: PERSONAL_VIEW_SOURCE_NAMES[sourceType] }),
+);
 
 export type ResolvedOwnedSubscription = {
   subscription: Subscription;

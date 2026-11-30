@@ -5,14 +5,16 @@ import { eq, and, desc, asc, sql, inArray, isNull, lte, ne, or } from "drizzle-o
 import {
   subscriptions,
   calendarLinks,
+  type PersonalSubscriptionView,
+} from "../../db/schema";
+import {
   LINK_FORMATS,
   SOURCE_TYPES,
   EXTERNAL_SOURCE_TYPES,
   PERSONAL_SOURCE_TYPES,
   type SourceType,
-  type PersonalSubscriptionView,
   type PersonalViewType,
-} from "../../db/schema";
+} from "../../../shared/subscription";
 import type { SessionEnv } from "../../middleware/session";
 import { assertFlag, assertQuota, EntitlementError } from "../../middleware/entitlements";
 import { errorResponse } from "../../utils/error";
@@ -27,12 +29,12 @@ import { externalUnavailableResponse } from "../../config/external-availability"
 import { generateUniqueToken, linkTokenExists } from "../../utils/token";
 import { parseFormats, buildCalendarUrl } from "../../services/links";
 import type { ScheduleSyncMessage } from "../../types/queues";
+import type { DefaultSubscriptionsResponse } from "../../../shared/personal-setup";
 import { markSyncError, queueSyncRuns } from "../../services/sync-status";
 import {
   getPersonalSetup,
   prepareDefaultSubscriptions,
   summarizePersonalSetup,
-  type DefaultSubscriptionsResponse,
 } from "../../services/personal-subscription-setup";
 import { dispatchPersonalSetup } from "../../services/personal-setup-dispatch";
 import {

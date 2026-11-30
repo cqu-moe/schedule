@@ -50,8 +50,9 @@ app.use("*", async (c, next) => {
 app.get("/search", async (c) => {
   const denied = authorize(c);
   if (denied) return denied;
-  const sourceType = c.req.query("source_type");
-  if ((sourceType !== "admin_class" && sourceType !== "instructor" && sourceType !== "room" && sourceType !== "laboratory" && sourceType !== "course") || !externalAvailability(c.env, c.get("user").id).search_types.includes(sourceType)) return errorResponse("BAD_REQUEST", "暂不支持此课表来源", 400);
+  const requestedType = c.req.query("source_type");
+  const sourceType = externalAvailability(c.env, c.get("user").id).search_types.find(type => type === requestedType);
+  if (!sourceType) return errorResponse("BAD_REQUEST", "暂不支持此课表来源", 400);
   if (c.req.query("session_id") !== undefined) return errorResponse("BAD_REQUEST", "仅支持学校当前学期", 400);
   const keyword = (c.req.query("keyword") ?? "").trim();
   const departmentId = c.req.query("department_id") ?? "";

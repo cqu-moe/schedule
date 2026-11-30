@@ -115,7 +115,7 @@ export interface GetCapsArgs {
 export interface AuthService {
   cquExternalCapture?(args: {
     clientId: string; clientSecret: string; userId: string;
-    sourceType: import("../db/schema").ExternalSourceType;
+    sourceType: import("../../shared/subscription").ExternalSourceType;
     targetId: string; targetName: string; expectedSessionId?: string;
     courseId?: string; courseName?: string; deadlineAt?: number;
   }): Promise<unknown>;

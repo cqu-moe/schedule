@@ -9,10 +9,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import {
   subscriptions,
   calendarLinks,
-  PERSONAL_SOURCE_TYPES,
-  EXTERNAL_SOURCE_TYPES,
-  type SourceType,
 } from "../db/schema";
+import { PERSONAL_SOURCE_TYPES, EXTERNAL_SOURCE_TYPES, type SourceType } from "../../shared/subscription";
 import type { Env } from "../types";
 import type { CalendarCaps } from "../services/auth-rpc";
 import { readCalendarCaps } from "../services/calendar-caps";

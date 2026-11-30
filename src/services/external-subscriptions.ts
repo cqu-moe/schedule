@@ -1,7 +1,8 @@
 import { drizzle } from "drizzle-orm/d1";
 import { and, eq } from "drizzle-orm";
 import type { Env } from "../types";
-import { calendarLinks, subscriptions, LINK_FORMATS, type ExternalSourceType } from "../db/schema";
+import { calendarLinks, subscriptions } from "../db/schema";
+import { LINK_FORMATS, type ExternalSourceType } from "../../shared/subscription";
 import type { CalendarCaps, CquBindStatus } from "./auth-rpc";
 import { resolveQuota } from "./auth-rpc";
 import { assertFlag, EntitlementError } from "../middleware/entitlements";

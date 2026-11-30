@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { LINK_FORMATS } from "../db/schema";
+import { LINK_FORMATS } from "../../shared/subscription";
 import { parseFormats, linkAllows } from "./links";
 
 describe("parseFormats", () => {

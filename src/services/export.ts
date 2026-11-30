@@ -1,5 +1,6 @@
 import { courseTimes, type CourseEntry, type ExamEntry } from "../domain/schedule";
 import { formatChinaIso } from "../utils/time";
+import type { FormattedEvent } from "../../shared/calendar";
 
 const SEMESTER_RE = /^(\d{4})-(\d{4})学年第(一|二)学期$/;
 
@@ -13,18 +14,6 @@ const CSV_FIELDS = [
   "end_time",
   "week",
 ] as const;
-
-export interface FormattedEvent {
-  name: string;
-  type: "course" | "exam";
-  instructor: string | null;
-  location: string;
-  day_of_week: number | null;
-  start_time: string;
-  end_time: string;
-  week: number | null;
-  experiment_name?: string;
-}
 
 export function semesterShortName(sessionName: string | null): string {
   if (!sessionName) return "";

@@ -46,13 +46,13 @@ import { usePersonalSetup } from '@/hooks/usePersonalSetup'
 import { defaultLink, deriveSubscriptionQuota } from '@/hooks/useSubscriptions'
 import { deriveFirstSyncPhase } from '@/lib/first-sync-state'
 import { captureScheduleEvent } from '@/lib/posthog'
+import { SOURCE_TYPE_LABELS } from '@/lib/sourceLabels'
 import { useSession } from '@/providers/app'
 import type {
   CalendarLink,
   ExternalSourceType,
   CalendarCaps,
   PersonalSetupSummary,
-  SourceType,
   Subscription,
   SubscriptionList,
 } from '@/types/api'
@@ -61,17 +61,6 @@ import { buildLinkUrl } from '@/utils/links'
 import './dashboard.css'
 
 // ── Constants & helpers ───────────────────────────────────────────────────────
-
-const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
-  personal_all: '全部',
-  personal_courses: '课程',
-  personal_exams: '考试',
-  instructor: '教师',
-  room: '教室',
-  laboratory: '实验室',
-  course: '课程',
-  admin_class: '行政班',
-}
 
 const DOWNLOAD_LABELS = {
   ics: 'ICS 文件',
@@ -85,10 +74,6 @@ const RATE_LIMIT_POLL_INTERVAL = 5000
 const RATE_LIMIT_BACKOFF_WINDOW = 60_000
 const POLL_TIMEOUT = 30_000
 const POLL_ACTIVE_TIMEOUT = 15 * 60_000
-
-function sourceTypeLabel(type: SourceType): string {
-  return SOURCE_TYPE_LABELS[type] || type
-}
 
 function formatDate(isoString: string): string {
   return new Date(isoString).toLocaleString('zh-CN', {
@@ -1024,7 +1009,7 @@ export default function Dashboard() {
                 <div className="dash-card-info">
                   <div className="dash-card-title">
                     <CalendarDays size={20} aria-hidden="true" />
-                    <span className="dash-badge">{sourceTypeLabel(sub.source_type)}</span>
+                    <span className="dash-badge">{SOURCE_TYPE_LABELS[sub.source_type] ?? sub.source_type}</span>
                     <h3 className="dash-card-name">{sub.source_name}</h3>
                   </div>
                   <div className="dash-card-sub">

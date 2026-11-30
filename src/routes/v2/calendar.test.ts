@@ -2,7 +2,9 @@ import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
 import { env, applyD1Migrations } from "cloudflare:test";
 import { Hono } from "hono";
 import { drizzle } from "drizzle-orm/d1";
-import { subscriptions, calendarLinks, LINK_FORMATS } from "../../db/schema";
+import { subscriptions, calendarLinks } from "../../db/schema";
+import { LINK_FORMATS } from "../../../shared/subscription";
+import type { CalendarData } from "../../../shared/calendar";
 import type { Env } from "../../types";
 import * as telemetry from "../../lib/posthog";
 import calendarV2 from "./calendar";
@@ -328,6 +330,30 @@ describe("default (all-format) link", () => {
     expect(body.events.length).toBe(4);
   });
 
+  it("view.json and data.json expose the same CalendarData events", async () => {
+    const sid = await insertSub();
+    const token = await insertLink(sid, [...LINK_FORMATS], { token: "parity" });
+    const app = buildApp();
+
+    const view = (await (await app.request(`/${token}/view.json`)).json()) as CalendarData;
+    const data = (await (await app.request(`/${token}/data.json`)).json()) as CalendarData;
+
+    expect(view).toEqual({ ...data, generated_at: expect.any(String) });
+    expect(view.events.map((event) => event.type)).toEqual(["course", "course", "course", "exam"]);
+    expect(view.events[3]).toMatchObject({ instructor: null, day_of_week: null, week: null });
+  });
+
+  it("both JSON formats normalise a missing semester_start to an empty string", async () => {
+    const sid = await insertSub({ semesterStart: null, sessionName: null });
+    const token = await insertLink(sid, [...LINK_FORMATS], { token: "no-semester" });
+    const app = buildApp();
+
+    for (const resource of ["view.json", "data.json"]) {
+      const body = (await (await app.request(`/${token}/${resource}`)).json()) as CalendarData;
+      expect(body.semester).toBe("");
+      expect(body.semester_start).toBe("");
+    }
+  });
 });
 
 // ── Format gating ────────────────────────────────────────────────────────────

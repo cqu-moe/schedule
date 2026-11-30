@@ -1,4 +1,4 @@
-import { LINK_FORMATS, type LinkFormat } from "../db/schema";
+import { LINK_FORMATS, type LinkFormat } from "../../shared/subscription";
 
 const LINK_FORMAT_SET: ReadonlySet<string> = new Set<string>(LINK_FORMATS);
 

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { sqliteTable, text, integer, uniqueIndex, index, check, primaryKey } from "drizzle-orm/sqlite-core";
+import type { PersonalViewType, SourceType } from "../../shared/subscription";
 
 // ── Subscriptions table ──────────────────────────────────────────────────────
 
@@ -178,9 +179,6 @@ export const personalSubscriptionViews = sqliteTable(
 
 // ── Calendar links（一个订阅的多条链接，统一同构）─────────────────────────────
 
-export const LINK_FORMATS = ["ics", "origin_json", "data_json", "csv", "web"] as const;
-export type LinkFormat = (typeof LINK_FORMATS)[number];
-
 export const calendarLinks = sqliteTable(
   "calendar_links",
   {
@@ -223,48 +221,8 @@ export const calendarLinks = sqliteTable(
   ],
 );
 
-// ── Source type constants ────────────────────────────────────────────────────
-
-export const SOURCE_TYPES = [
-  "personal",
-  "personal_all",
-  "personal_courses",
-  "personal_exams",
-  "instructor",
-  "room",
-  "laboratory",
-  "course",
-  "admin_class",
-] as const;
-
-export type SourceType = (typeof SOURCE_TYPES)[number];
-
-export const PERSONAL_VIEW_TYPES = [
-  "personal_all",
-  "personal_courses",
-  "personal_exams",
-] as const;
-export type PersonalViewType = (typeof PERSONAL_VIEW_TYPES)[number];
-export type PersonalSourceType = Extract<SourceType, "personal" | PersonalViewType>;
-export type ExternalSourceType = Extract<SourceType, "instructor" | "room" | "laboratory" | "course" | "admin_class">;
-
 export type SyncStatus = "idle" | "queued" | "running" | "success" | "error";
 export type SyncTrigger = "cron" | "manual" | "initial" | "admin";
-
-export const PERSONAL_SOURCE_TYPES: ReadonlySet<SourceType> = new Set<PersonalSourceType>([
-  "personal",
-  "personal_all",
-  "personal_courses",
-  "personal_exams",
-]);
-
-export const EXTERNAL_SOURCE_TYPES: ReadonlySet<SourceType> = new Set<ExternalSourceType>([
-  "instructor",
-  "room",
-  "laboratory",
-  "course",
-  "admin_class",
-]);
 
 // ── Type exports ─────────────────────────────────────────────────────────────
 

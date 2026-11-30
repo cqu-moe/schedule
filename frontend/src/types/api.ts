@@ -1,3 +1,14 @@
+import type { ExternalSourceType, LinkFormat, PublicSourceType } from '../../../shared/subscription'
+import type { PersonalSetupSummary } from '../../../shared/personal-setup'
+
+export type { CalendarData, FormattedEvent } from '../../../shared/calendar'
+export type { ExternalSourceType, LinkFormat, PublicSourceType as SourceType } from '../../../shared/subscription'
+export type {
+  DefaultSubscriptionsResponse,
+  PersonalSetupDispatchStatus,
+  PersonalSetupSummary,
+} from '../../../shared/personal-setup'
+
 // ── v2 session / identity types ──────────────────────────────────────────────
 
 export interface SessionUser {
@@ -42,8 +53,6 @@ export type CquBindStatus = 'pending' | 'active' | 'revoked' | 'deleting' | 'unb
 
 // ── v2 link / subscription types ─────────────────────────────────────────────
 
-export type LinkFormat = 'ics' | 'origin_json' | 'data_json' | 'csv' | 'web'
-
 export interface CalendarLink {
   is_active?: boolean
   id: string
@@ -53,20 +62,10 @@ export interface CalendarLink {
   is_default: boolean
 }
 
-export type SourceType =
-  | 'personal_all'
-  | 'personal_courses'
-  | 'personal_exams'
-  | 'instructor'
-  | 'room'
-  | 'laboratory'
-  | 'course'
-  | 'admin_class'
-
 export interface Subscription {
   id: string
   user_id: string
-  source_type: SourceType
+  source_type: PublicSourceType
   source_id: string
   source_version?: number
   external_state?: 'active' | 'expired' | 'reselecting'
@@ -101,22 +100,6 @@ export interface SyncQueuedResponse {
   manual_remaining?: number | null
 }
 
-export type PersonalSetupDispatchStatus = 'pending' | 'sending' | 'sent' | 'failed'
-
-export interface PersonalSetupSummary {
-  status: 'created' | 'existing'
-  subscription_ids: string[]
-  run_id: string | null
-  dispatch_status: PersonalSetupDispatchStatus
-}
-
-export interface DefaultSubscriptionsResponse {
-  status: 'created' | 'resumed' | 'existing' | 'skipped'
-  subscription_ids: string[]
-  run_id: string | null
-  dispatch_status: PersonalSetupDispatchStatus | 'none'
-}
-
 export interface SubscriptionList {
   subscriptions: Subscription[]
   count: number
@@ -126,7 +109,6 @@ export interface SubscriptionList {
 
 // ── v2 search / department types ─────────────────────────────────────────────
 
-export type ExternalSourceType = Extract<SourceType, 'instructor' | 'room' | 'laboratory' | 'course' | 'admin_class'>
 export interface ExternalSession { id: string; name: string }
 export interface ExternalSearchResponse {
   stage?: 'courses' | 'classes'
@@ -177,25 +159,4 @@ export interface RotateLinkResult {
 export interface AppConfig {
   public_url: string
   external?: ExternalAvailability
-}
-
-// ── calendar / view page types (unchanged; used by Calendar.vue / FE-4) ──────
-
-export interface FormattedEvent {
-  name: string
-  type: 'course' | 'exam'
-  instructor: string | null
-  location: string
-  day_of_week: number | null
-  start_time: string
-  end_time: string
-  week: number | null
-  experiment_name?: string
-}
-
-export interface CalendarData {
-  semester: string
-  semester_start: string
-  generated_at: string
-  events: FormattedEvent[]
 }

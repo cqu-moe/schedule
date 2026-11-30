@@ -7,9 +7,8 @@ import {
   subscriptions,
   calendarLinks,
   personalSubscriptionSetup,
-  PERSONAL_VIEW_TYPES,
-  LINK_FORMATS,
 } from "../../db/schema";
+import { PERSONAL_VIEW_TYPES, LINK_FORMATS } from "../../../shared/subscription";
 import type { SessionEnv } from "../../middleware/session";
 import { businessIdentity as sessionMiddleware } from "../../test-utils/business-identity";
 import type {
@@ -18,7 +17,7 @@ import type {
   CquBindStatus,
   VerifiedSession,
 } from "../../services/auth-rpc";
-import type { DefaultSubscriptionsResponse } from "../../services/personal-subscription-setup";
+import type { DefaultSubscriptionsResponse } from "../../../shared/personal-setup";
 import * as telemetry from "../../lib/posthog";
 import subscriptionsV2 from "./subscriptions";
 

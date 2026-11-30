@@ -1,40 +1,30 @@
 import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync-timing";
 import { drizzle } from "drizzle-orm/d1";
 import { EntitlementError } from "../middleware/entitlements";
-import { LINK_FORMATS } from "../db/schema";
+import { LINK_FORMATS } from "../../shared/subscription";
 import { generateUniqueToken, linkTokenExists } from "../utils/token";
 import { resolveQuota, type CalendarCaps } from "./auth-rpc";
 import type { CquBindStatus } from "./auth-rpc";
 import type { Env } from "../types";
 import { personalSubscriptionMode } from "../config/personal-subscription-mode";
 import { PERSONAL_VIEWS } from "./personal-subscription-views";
-
-export type DispatchStatus = "pending" | "sending" | "sent" | "failed";
+import type {
+  DefaultSubscriptionsResponse,
+  PersonalSetupDispatchStatus,
+  PersonalSetupSummary,
+  PersonalSetupStatus,
+} from "../../shared/personal-setup";
 
 export interface PersonalSetupRow {
   user_id: string;
-  status: "created" | "existing";
+  status: PersonalSetupStatus;
   subscription_ids: string;
   run_id: string | null;
-  dispatch_status: DispatchStatus;
+  dispatch_status: PersonalSetupDispatchStatus;
   lease_token: string | null;
   lease_until: number;
   created_at: string;
   updated_at: string;
-}
-
-export interface PersonalSetupSummary {
-  status: "created" | "existing";
-  subscription_ids: string[];
-  run_id: string | null;
-  dispatch_status: DispatchStatus;
-}
-
-export interface DefaultSubscriptionsResponse {
-  status: "created" | "resumed" | "existing" | "skipped";
-  subscription_ids: string[];
-  run_id: string | null;
-  dispatch_status: DispatchStatus | "none";
 }
 
 export async function getPersonalSetup(
