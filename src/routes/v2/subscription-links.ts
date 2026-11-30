@@ -257,7 +257,9 @@ app.patch("/:sid/links/:lid", async (c) => {
 
   updates.updatedAt = new Date().toISOString();
 
-  await db.update(calendarLinks).set(updates).where(eq(calendarLinks.id, lid));
+  const [updated] = await db.update(calendarLinks).set(updates)
+    .where(eq(calendarLinks.id, lid)).returning();
+  if (!updated) return errorResponse("NOT_FOUND", "链接不存在", 404);
 
   console.log(
     JSON.stringify({
@@ -269,16 +271,7 @@ app.patch("/:sid/links/:lid", async (c) => {
     }),
   );
 
-  return c.json(
-    toLinkSummary({
-      id: link.id,
-      token: link.token,
-      label: updates.label !== undefined ? (updates.label ?? null) : link.label,
-      formats: updates.formats ?? link.formats,
-      isDefault: link.isDefault,
-      isActive: link.isActive,
-    }),
-  );
+  return c.json(toLinkSummary(updated));
 });
 
 // ── E5: DELETE /:sid/links/:lid — delete a share link (default immutable) ─────

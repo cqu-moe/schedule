@@ -80,7 +80,7 @@ function buildApp(
   };
   return {
     send,
-    request(path: string, init?: RequestInit) {
+    request(path: string | Request, init?: RequestInit) {
       return app.request(path, init, testEnv);
     },
   };
@@ -974,6 +974,35 @@ describe("POST /api/v2/subscriptions/:sid/links", () => {
 // ── E4: PATCH /:sid/links/:lid ───────────────────────────────────────────────
 
 describe("PATCH /api/v2/subscriptions/:sid/links/:lid", () => {
+  it.each(["rotate", "delete"] as const)("reflects a concurrent %s before the update", async operation => {
+    const subId = await insertSub("userA");
+    const lid = await insertLink(subId);
+    const app = buildApp("userA");
+    const path = `/${subId}/links/${lid}`;
+    const request = new Request(`http://localhost${path}`, { method: "PATCH" });
+    let rotatedToken: string | undefined;
+    // PATCH reads its body after resolving the link. Finish the competing request at that point.
+    vi.spyOn(request, "text").mockImplementationOnce(async () => {
+      if (operation === "delete") {
+        expect((await app.request(path, { method: "DELETE" })).status).toBe(204);
+      } else {
+        const rotation = await app.request(`${path}/rotations`, { method: "POST" });
+        expect(rotation.status).toBe(201);
+        rotatedToken = (await rotation.json() as { token: string }).token;
+      }
+      return JSON.stringify({ label: "new" });
+    });
+
+    const response = await app.request(request);
+    if (operation === "delete") {
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ detail: { error: { code: "NOT_FOUND" } } });
+    } else {
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ token: rotatedToken, label: "new" });
+    }
+  });
+
   it("updates label and formats of a share link", async () => {
     const subId = await insertSub("userA");
     const lid = await insertLink(subId, { label: "old", formats: JSON.stringify(["ics"]) });
