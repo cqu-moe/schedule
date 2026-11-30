@@ -1,5 +1,5 @@
 import type { ExternalSourceType } from "../db/schema";
-import type { CourseEntry } from "./cqu-api";
+import type { CourseEntry } from "../domain/schedule";
 import { generateCoursesIcs, mergeIcs } from "./ics";
 import type { SyncResult } from "./sync";
 

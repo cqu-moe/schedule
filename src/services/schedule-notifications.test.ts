@@ -4,7 +4,7 @@ import {
   diffFutureSchedule,
   normalizeSchedule,
 } from "./schedule-notifications";
-import type { PersonalScheduleData } from "./sync";
+import type { PersonalScheduleData } from "../domain/schedule";
 
 const course = (overrides: Partial<PersonalScheduleData["courses"][number]> = {}) => ({
   name: "高等数学",

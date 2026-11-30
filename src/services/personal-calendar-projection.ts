@@ -1,4 +1,4 @@
-import type { CourseEntry, ExamEntry } from "./cqu-api";
+import type { CourseEntry, ExamEntry } from "../domain/schedule";
 import type { PersonalViewType, Subscription } from "../db/schema";
 import {
   EMPTY_ICS,

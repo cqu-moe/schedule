@@ -18,7 +18,7 @@ import {
   generateCsv,
 } from "../../services/export";
 import { EMPTY_ICS } from "../../services/ics";
-import type { CourseEntry, ExamEntry } from "../../services/cqu-api";
+import type { CourseEntry, ExamEntry } from "../../domain/schedule";
 import { errorResponse } from "../../utils/error";
 import { projectPersonalCalendar } from "../../services/personal-calendar-projection";
 import { captureScheduleEvent } from "../../lib/posthog";

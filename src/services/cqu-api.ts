@@ -1,42 +1,5 @@
+import type { CourseEntry, ExamEntry } from "../domain/schedule";
 import { CHINA_TZ_OFFSET_MS, formatChinaIso } from "../utils/time";
-
-// Time slots (14 periods)
-export const TIME_SLOTS: [string, string][] = [
-  ["08:30:00", "09:15:00"],
-  ["09:25:00", "10:10:00"],
-  ["10:30:00", "11:15:00"],
-  ["11:25:00", "12:10:00"],
-  ["13:30:00", "14:15:00"],
-  ["14:25:00", "15:10:00"],
-  ["15:20:00", "16:05:00"],
-  ["16:25:00", "17:10:00"],
-  ["17:20:00", "18:05:00"],
-  ["19:00:00", "19:45:00"],
-  ["19:55:00", "20:40:00"],
-  ["20:50:00", "21:35:00"],
-  ["21:45:00", "22:30:00"],
-  ["22:40:00", "23:25:00"],
-];
-
-export interface CourseEntry {
-  name: string;
-  lecturer: string;
-  room: string;
-  position: string;
-  day_of_week: number;
-  start_session: number;
-  end_session: number;
-  weeks: number[];
-  experiment_name?: string;
-}
-
-export interface ExamEntry {
-  name: string;
-  room: string;
-  seat: number;
-  start_time: string;
-  end_time: string;
-}
 
 export interface SemesterInfo {
   id: string | null;

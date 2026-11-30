@@ -1,3 +1,4 @@
+import type { PersonalScheduleData } from "../domain/schedule";
 import { EntitlementError } from "../middleware/entitlements";
 import type { Env } from "../types";
 import type { CalendarCaps, CquBindStatus } from "./auth-rpc";
@@ -18,7 +19,6 @@ import {
   applySyncResult,
   buildPersonalSyncResult,
   preGenerateIcs,
-  type PersonalScheduleData,
 } from "./sync";
 
 const MANUAL_REFRESH_COOLDOWN_MS = 5 * 60_000;

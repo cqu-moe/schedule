@@ -4,11 +4,8 @@ import {
   subscriptions,
   type SourceType,
 } from "../db/schema";
-import {
-  type CourseEntry,
-  type ExamEntry,
-  type SemesterInfo,
-} from "./cqu-api";
+import type { SemesterInfo } from "./cqu-api";
+import type { PersonalScheduleData } from "../domain/schedule";
 import {
   generateCoursesIcs,
   generateExamsIcs,
@@ -19,12 +16,6 @@ import {
 export interface SessionContext {
   sessionId: string;
   semesterInfo: SemesterInfo;
-}
-
-export interface PersonalScheduleData {
-  courses: CourseEntry[];
-  exams: ExamEntry[];
-  semesterStart: string;
 }
 
 export interface SyncResult {

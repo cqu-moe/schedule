@@ -51,7 +51,7 @@ import {
   captureScheduleSyncStarted,
   captureScheduleSyncTerminal,
 } from "../lib/sync-telemetry";
-import type { PersonalScheduleData } from "../services/sync";
+import type { PersonalScheduleData } from "../domain/schedule";
 import {
   createNotificationId,
   diffFutureSchedule,
