@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { sqliteTable, text, integer, uniqueIndex, index, check, primaryKey } from "drizzle-orm/sqlite-core";
 import type { PersonalViewType, SourceType } from "../../shared/subscription";
 import type { SyncStatus, SyncTrigger } from "../../shared/sync";
+import type { ExternalImportQuality, ExternalState } from "../../shared/external";
 
 // ── Subscriptions table ──────────────────────────────────────────────────────
 
@@ -19,10 +20,10 @@ export const subscriptions = sqliteTable(
     sourceType: text("source_type").notNull().$type<SourceType>(),
     /** 0 = frozen legacy/existing personal; 1 = new fixed-recipe external. */
     sourceVersion: integer("source_version").notNull().default(0),
-    externalState: text("external_state").notNull().default("active").$type<"active" | "expired" | "reselecting">(),
+    externalState: text("external_state").notNull().default("active").$type<ExternalState>(),
     reselectionRequestedAt: text("reselection_requested_at"),
     targetRevision: integer("target_revision").notNull().default(0),
-    importQuality: text("import_quality").$type<"complete" | "partial" | "empty">(),
+    importQuality: text("import_quality").$type<ExternalImportQuality>(),
     skippedCount: integer("skipped_count").notNull().default(0),
     sourceId: text("source_id").notNull(),
     sourceName: text("source_name").notNull(),

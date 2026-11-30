@@ -1,3 +1,7 @@
+import type { ExternalDepartment, ExternalItem, ExternalSession } from "../../shared/external";
+
+export type { ExternalDepartment, ExternalItem, ExternalSession };
+
 export interface ExternalSearchArgs {
   clientId: string;
   clientSecret: string;
@@ -12,9 +16,6 @@ export interface ExternalSearchArgs {
   expectedSessionId?: string;
   deadlineAt?: number;
 }
-export interface ExternalSession { id: string; name: string }
-export interface ExternalDepartment { id: string; name: string; children?: ExternalDepartment[] }
-export interface ExternalItem { id: string; name: string; extra: string }
 export type ExternalSearchResult =
   | { contractVersion: 1; sourceType: "department"; session: ExternalSession; departments: ExternalDepartment[] }
   | { contractVersion: 1; sourceType: "admin_class" | "instructor" | "room" | "laboratory" | "course_catalog"; session: ExternalSession; items: ExternalItem[]; truncated: boolean }

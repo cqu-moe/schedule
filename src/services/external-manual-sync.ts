@@ -2,6 +2,7 @@ import { MANUAL_REFRESH_COOLDOWN_MS, type SyncQueuedResponse, type SyncStatus } 
 import { drizzle } from "drizzle-orm/d1";
 import { externalAvailability } from "../config/external-availability";
 import type { ExternalSourceType } from "../../shared/subscription";
+import type { ExternalState } from "../../shared/external";
 import { EntitlementError } from "./entitlements";
 import { chinaCalendarDay } from "../utils/time";
 import type { CalendarCaps, CquBindStatus } from "./auth-rpc";
@@ -29,7 +30,7 @@ interface ExternalManualSubscription {
   source_type: ExternalSourceType;
   source_version: number;
   target_revision: number;
-  external_state: "active" | "expired" | "reselecting";
+  external_state: ExternalState;
   is_active: number;
   sync_status: SyncStatus;
   sync_run_id: string | null;

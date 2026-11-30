@@ -2,7 +2,18 @@ import type { ExternalSourceType, LinkFormat, PublicSourceType } from '../../../
 import type { PersonalSetupSummary } from '../../../shared/personal-setup'
 import type { CalendarCaps, CquBindStatus, SessionUser } from '../../../shared/session'
 import type { SyncStatus, SyncTrigger } from '../../../shared/sync'
+import type {
+  ExternalImportQuality,
+  ExternalItem,
+  ExternalSession,
+  ExternalState,
+} from '../../../shared/external'
 
+export type {
+  ExternalDepartment as DepartmentNode,
+  ExternalItem as SearchResult,
+  ExternalSession,
+} from '../../../shared/external'
 export type { CalendarData, FormattedEvent } from '../../../shared/calendar'
 export type { ExternalSourceType, LinkFormat, PublicSourceType as SourceType } from '../../../shared/subscription'
 export type {
@@ -50,8 +61,8 @@ export interface Subscription {
   source_type: PublicSourceType
   source_id: string
   source_version?: number
-  external_state?: 'active' | 'expired' | 'reselecting'
-  import_quality?: 'complete' | 'partial' | 'empty' | null
+  external_state?: ExternalState
+  import_quality?: ExternalImportQuality | null
   skipped_count?: number
   source_name: string
   session_id: string | null
@@ -83,30 +94,17 @@ export interface SubscriptionList {
 
 // ── v2 search / department types ─────────────────────────────────────────────
 
-export interface ExternalSession { id: string; name: string }
 export interface ExternalSearchResponse {
   stage?: 'courses' | 'classes'
   course?: { id: string; name: string }
   selection_token: string
   session: ExternalSession
-  results: SearchResult[]
+  results: ExternalItem[]
   truncated: boolean
 }
 export interface ExternalAvailability {
   search_types: ExternalSourceType[]
   create_types: ExternalSourceType[]
-}
-
-export interface SearchResult {
-  id: string
-  name: string
-  extra: string
-}
-
-export interface DepartmentNode {
-  id: string
-  name: string
-  children?: DepartmentNode[]
 }
 
 // ── v2 link request bodies ────────────────────────────────────────────────────

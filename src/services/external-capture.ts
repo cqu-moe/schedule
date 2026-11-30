@@ -1,4 +1,5 @@
 import type { ExternalSourceType } from "../../shared/subscription";
+import type { ExternalImportQuality } from "../../shared/external";
 import type { CourseEntry } from "../domain/schedule";
 import { generateCoursesIcs, mergeIcs } from "./ics";
 import type { SyncResult } from "./sync";
@@ -8,7 +9,6 @@ const MAX_COURSE_TEXT_LENGTH = 512;
 const MAX_TEACHING_WEEK_BITS = 64;
 const MAX_PERIOD_BITS = 14;
 
-export type ExternalCaptureQuality = "complete" | "partial" | "empty";
 export type ExternalCaptureErrorCode =
   | "UNSUPPORTED_SOURCE_TYPE"
   | "INVALID_CAPTURE_PAYLOAD"
@@ -22,7 +22,7 @@ export interface ExternalCaptureResult {
   };
   sourceName: string;
   result: SyncResult;
-  quality: ExternalCaptureQuality;
+  quality: ExternalImportQuality;
   skippedCount: number;
   courses: CourseEntry[];
 }
@@ -360,7 +360,7 @@ export function buildExternalCaptureResult(
     }
   }
 
-  const quality: ExternalCaptureQuality = rows.length === 0 && skippedCount === 0
+  const quality: ExternalImportQuality = rows.length === 0 && skippedCount === 0
     ? "empty"
     : courses.length > 0 && skippedCount === 0
       ? "complete"
