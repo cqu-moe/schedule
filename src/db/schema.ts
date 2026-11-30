@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { sqliteTable, text, integer, uniqueIndex, index, check, primaryKey } from "drizzle-orm/sqlite-core";
 import type { PersonalViewType, SourceType } from "../../shared/subscription";
+import type { SyncStatus, SyncTrigger } from "../../shared/sync";
 
 // ── Subscriptions table ──────────────────────────────────────────────────────
 
@@ -221,8 +222,6 @@ export const calendarLinks = sqliteTable(
   ],
 );
 
-export type SyncStatus = "idle" | "queued" | "running" | "success" | "error";
-export type SyncTrigger = "cron" | "manual" | "initial" | "admin";
 
 // ── Type exports ─────────────────────────────────────────────────────────────
 

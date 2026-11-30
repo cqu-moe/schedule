@@ -1,4 +1,4 @@
-import type { SyncTrigger } from "../db/schema";
+import type { SyncTrigger } from "../../shared/sync";
 import type { Env } from "../types";
 import { captureScheduleEvent } from "./posthog";
 

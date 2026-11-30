@@ -1,4 +1,4 @@
-import { MANUAL_REFRESH_COOLDOWN_MS } from "../../../shared/sync-timing";
+import { MANUAL_REFRESH_COOLDOWN_MS, type SyncQueuedResponse } from "../../../shared/sync";
 import { Hono } from "hono";
 import { drizzle } from "drizzle-orm/d1";
 import { eq, and, desc, asc, inArray, isNull, lte, ne, or } from "drizzle-orm";
@@ -737,7 +737,7 @@ app.post("/:sid/syncs", async (c) => {
     run_id: runId,
     affected_subscription_ids: affectedSubscriptionIds,
     cooldown_until: cooldownUntil,
-  }, 202);
+  } satisfies SyncQueuedResponse, 202);
 });
 
 function manualRefreshCooldownResponse(lastRefreshAt: string, now: Date): Response {

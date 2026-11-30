@@ -1,4 +1,4 @@
-import { ACTIVE_SYNC_RUN_WINDOW_MS, MANUAL_REFRESH_COOLDOWN_MS } from '../../../shared/sync-timing'
+import { ACTIVE_SYNC_RUN_WINDOW_MS, MANUAL_REFRESH_COOLDOWN_MS } from '../../../shared/sync'
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import {

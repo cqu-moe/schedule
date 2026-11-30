@@ -1,4 +1,4 @@
-import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync-timing";
+import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync";
 import type { CalendarCaps } from "./auth-rpc";
 
 /** Returns the granted automatic interval, or null when automatic syncing is off. */

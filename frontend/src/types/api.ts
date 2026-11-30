@@ -1,6 +1,7 @@
 import type { ExternalSourceType, LinkFormat, PublicSourceType } from '../../../shared/subscription'
 import type { PersonalSetupSummary } from '../../../shared/personal-setup'
 import type { CalendarCaps, CquBindStatus, SessionUser } from '../../../shared/session'
+import type { SyncStatus, SyncTrigger } from '../../../shared/sync'
 
 export type { CalendarData, FormattedEvent } from '../../../shared/calendar'
 export type { ExternalSourceType, LinkFormat, PublicSourceType as SourceType } from '../../../shared/subscription'
@@ -10,6 +11,7 @@ export type {
   PersonalSetupSummary,
 } from '../../../shared/personal-setup'
 export type { CalendarCaps, CquBindStatus, SessionUser } from '../../../shared/session'
+export type { SyncQueuedResponse } from '../../../shared/sync'
 
 // ── v2 session / identity types ──────────────────────────────────────────────
 
@@ -58,9 +60,9 @@ export interface Subscription {
   is_personal: boolean
   is_active: boolean
   last_synced_at: string | null
-  sync_status: 'idle' | 'queued' | 'running' | 'success' | 'error'
+  sync_status: SyncStatus
   sync_run_id: string | null
-  sync_trigger: 'cron' | 'manual' | 'initial' | 'admin' | null
+  sync_trigger: SyncTrigger | null
   sync_requested_at: string | null
   sync_started_at: string | null
   sync_finished_at: string | null
@@ -70,14 +72,6 @@ export interface Subscription {
   created_at: string
   updated_at: string
   links: CalendarLink[]
-}
-
-export interface SyncQueuedResponse {
-  status: 'queued'
-  run_id: string
-  affected_subscription_ids: string[]
-  cooldown_until: string
-  manual_remaining?: number | null
 }
 
 export interface SubscriptionList {

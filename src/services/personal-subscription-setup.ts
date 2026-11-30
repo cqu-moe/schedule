@@ -1,4 +1,4 @@
-import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync-timing";
+import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync";
 import { drizzle } from "drizzle-orm/d1";
 import { EntitlementError } from "./entitlements";
 import { LINK_FORMATS } from "../../shared/subscription";

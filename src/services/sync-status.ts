@@ -1,7 +1,8 @@
-import { ACTIVE_SYNC_RUN_WINDOW_MS, MANUAL_REFRESH_COOLDOWN_MS } from "../../shared/sync-timing";
+import { ACTIVE_SYNC_RUN_WINDOW_MS, MANUAL_REFRESH_COOLDOWN_MS } from "../../shared/sync";
 import { and, eq, inArray } from "drizzle-orm";
 import type { drizzle } from "drizzle-orm/d1";
-import { subscriptions, type SyncTrigger } from "../db/schema";
+import { subscriptions } from "../db/schema";
+import type { SyncTrigger } from "../../shared/sync";
 import { HarvestError } from "./cqu-harvest";
 
 type Db = ReturnType<typeof drizzle>;

@@ -1,4 +1,4 @@
-import type { SyncTrigger } from "../db/schema";
+import type { SyncTrigger } from "../../shared/sync";
 
 /** Wire format of the schedule-sync queue. Older deliveries omit trigger and runId. */
 export interface ScheduleSyncMessage {

@@ -1,4 +1,4 @@
-import { MANUAL_REFRESH_COOLDOWN_MS } from "../../shared/sync-timing";
+import { MANUAL_REFRESH_COOLDOWN_MS, type SyncQueuedResponse } from "../../shared/sync";
 import type { PersonalScheduleData } from "../domain/schedule";
 import { EntitlementError } from "./entitlements";
 import type { Env } from "../types";
@@ -35,12 +35,7 @@ export async function requestPersonalSync(
   caps: CalendarCaps,
   bindingStatus: CquBindStatus | undefined,
   lifecycle?: ExecutionContext,
-): Promise<{
-  status: "queued";
-  run_id: string;
-  affected_subscription_ids: string[];
-  cooldown_until: string;
-}> {
+): Promise<SyncQueuedResponse> {
   const mode = personalSubscriptionMode(env);
   if (mode === "migration") {
     throw new EntitlementError(

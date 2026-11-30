@@ -1,4 +1,4 @@
-import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync-timing";
+import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync";
 import type { ScheduleSyncMessage } from "../types/queues";
 import { externalAvailability } from "../config/external-availability";
 import { checkExternalTerms, processExternalTermCheck } from "../services/external-term";

@@ -1,4 +1,4 @@
-import { MANUAL_REFRESH_COOLDOWN_MS } from "../../shared/sync-timing";
+import { MANUAL_REFRESH_COOLDOWN_MS, type SyncQueuedResponse, type SyncStatus } from "../../shared/sync";
 import { drizzle } from "drizzle-orm/d1";
 import { externalAvailability } from "../config/external-availability";
 import type { ExternalSourceType } from "../../shared/subscription";
@@ -20,13 +20,8 @@ export class ExternalManualRefreshCooldownError extends Error {
   }
 }
 
-export interface ExternalManualSyncResult {
-  status: "queued";
-  run_id: string;
-  affected_subscription_ids: string[];
-  cooldown_until: string;
-  manual_remaining: number | null;
-}
+/** 外部路径总是返回剩余额度；null 表示无限。 */
+export type ExternalManualSyncResult = SyncQueuedResponse & { manual_remaining: number | null };
 
 interface ExternalManualSubscription {
   id: string;
@@ -36,7 +31,7 @@ interface ExternalManualSubscription {
   target_revision: number;
   external_state: "active" | "expired" | "reselecting";
   is_active: number;
-  sync_status: "idle" | "queued" | "running" | "success" | "error";
+  sync_status: SyncStatus;
   sync_run_id: string | null;
   sync_requested_at: string | null;
   manual_refresh_at: string | null;
