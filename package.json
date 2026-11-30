@@ -13,7 +13,7 @@
     "test": "vitest run",
     "test:frontend": "pnpm --dir frontend run test",
     "test:frontend:layout": "node e2e/overlay-layout.mjs",
-    "typecheck": "tsc --noEmit && node scripts/check-architecture.mjs",
+    "typecheck": "tsc --noEmit && node scripts/check-architecture.mjs && node --test scripts/check-architecture.test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply schedule-beta-cqu-moe-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply schedule-beta-cqu-moe-db --remote",
