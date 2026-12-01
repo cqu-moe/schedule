@@ -5,12 +5,59 @@ import { CalendarScene } from "./CalendarScene";
 import { SubscribeScene } from "./SubscribeScene";
 import { MailScene } from "./MailScene";
 import { ClosingScene } from "./ClosingScene";
+import { NextClass } from "./next-class/NextClass";
+import { Week } from "./next-class/Week";
+import { Subscribe } from "./next-class/Subscribe";
+import { Change } from "./next-class/Change";
+import { Close } from "./next-class/Close";
 
 export const RemotionRoot: React.FC = () => {
   return (
     <>
-      <MyComposition />
+      <Composition
+        id="ScheduleIntro"
+        component={NextClass}
+        durationInFrames={900}
+        fps={30}
+        width={1920}
+        height={1080}
+      />
       <Folder name="Scenes">
+        <Composition
+          id="RoomToWeek"
+          component={Week}
+          durationInFrames={300}
+          fps={30}
+          width={1920}
+          height={1080}
+        />
+        <Composition
+          id="CopyToCalendar"
+          component={Subscribe}
+          durationInFrames={195}
+          fps={30}
+          width={1920}
+          height={1080}
+        />
+        <Composition
+          id="RoomChange"
+          component={Change}
+          durationInFrames={255}
+          fps={30}
+          width={1920}
+          height={1080}
+        />
+        <Composition
+          id="NewDoor"
+          component={Close}
+          durationInFrames={150}
+          fps={30}
+          width={1920}
+          height={1080}
+        />
+      </Folder>
+      <Folder name="Original">
+        <MyComposition />
         <Composition
           id="Account"
           component={AccountScene}

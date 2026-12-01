@@ -77,7 +77,7 @@ export const ScheduleIntro = () => {
 
 export const MyComposition = () => (
   <Composition
-    id="ScheduleIntro"
+    id="ScheduleIntroOriginal"
     component={ScheduleIntro}
     durationInFrames={900}
     fps={30}

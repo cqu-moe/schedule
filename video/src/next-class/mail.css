@@ -1,0 +1,106 @@
+.next-film .dash-settings {
+  border-top: 0;
+}
+.nf-envelope {
+  position: absolute;
+  left: 24px;
+  top: 160px;
+  width: 790px;
+  height: 465px;
+  transform-origin: 50% 65%;
+  filter: drop-shadow(11px 29px 18px #1d395630);
+}
+.nf-envelope-back,
+.nf-envelope-front,
+.nf-envelope-flap {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+}
+.nf-envelope-back {
+  background: #6388ac;
+}
+.nf-envelope-flap {
+  z-index: 1;
+  background: linear-gradient(150deg, #d5e5ed, #a3c4d7);
+  clip-path: polygon(0 0, 100% 0, 51% 64%, 49% 64%);
+  transform-origin: 50% 0;
+}
+.nf-envelope-front {
+  background:
+    linear-gradient(32deg, transparent 49.8%, #adc6d4 50%, transparent 50.4%)
+      left / 50% 100% no-repeat,
+    linear-gradient(-32deg, transparent 49.8%, #acc3d2 50%, transparent 50.4%)
+      right / 50% 100% no-repeat,
+    linear-gradient(160deg, #cbdfea, #e8edf0);
+  clip-path: polygon(0 0, 50% 60%, 100% 0, 100% 100%, 0 100%);
+  z-index: 2;
+  border-bottom: 3px solid #92aebf;
+}
+.nf-address {
+  position: absolute;
+  left: 46px;
+  bottom: 46px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: #315479;
+}
+.nf-address strong,
+.nf-address span {
+  display: block;
+}
+.nf-address strong {
+  font-size: 34px;
+  letter-spacing: -0.045em;
+}
+.nf-address span {
+  font-size: 24px;
+  margin-top: 6px;
+}
+.nf-postage {
+  position: absolute;
+  right: 43px;
+  bottom: 43px;
+  width: 83px;
+  height: 96px;
+  border: 5px dotted #e8eef0;
+  outline: 2px dashed #9badb7;
+  color: #edf4f3;
+  background: #7295b1;
+  display: grid;
+  place-items: center;
+}
+.nf-postmark {
+  position: absolute;
+  bottom: 60px;
+  right: 99px;
+  width: 150px;
+  fill: none;
+  stroke: #748d9d;
+  stroke-width: 2.3;
+}
+.nf-mail-letter {
+  position: absolute;
+  left: 18px;
+  width: 806px;
+  height: 815px;
+  background: white;
+  overflow: hidden;
+  border: 1px solid #d2d9da;
+  border-radius: 8px;
+  box-shadow: 0 25px 65px #23374629;
+}
+.nf-url {
+  margin-left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 19px;
+  border-bottom: 2px solid #33628b;
+  padding-bottom: 8px;
+  color: var(--blue);
+  font-size: 39px;
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+  font-weight: 550;
+}
