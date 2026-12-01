@@ -14,6 +14,7 @@
   --ink: #172b3d;
   --blue: #0b4d9f;
   --paper: #f6f4ec;
+  --wall-light: #f4f1e7;
   --orange: #ef663a;
   --film-muted: #526475;
   font-family:
@@ -66,7 +67,7 @@
   overflow: hidden;
   background-color: #e8e5d8;
   background-image:
-    linear-gradient(90deg, #f4f1e7 8%, #f1efe4 43%, transparent 63%),
+    linear-gradient(90deg, var(--wall-light) 8%, #f1efe4 43%, transparent 63%),
     repeating-linear-gradient(
       0deg,
       transparent 0 266px,

@@ -1,7 +1,7 @@
 import { productUiConfig } from "../bundler-override.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, writeFile, readdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import console from "node:console";
 import { bundle } from "@remotion/bundler";
@@ -47,7 +47,7 @@ try {
   const frames = [
     0, 75, 105, 120, 160, 198, 225, 253, 266, 280, 291, 304, 315, 321, 375, 411,
     435, 450, 467, 480, 495, 507, 540, 600, 635, 660, 664, 669, 676, 686, 705,
-    749, 795, 850, 899,
+    749, 750, 780, 795, 810, 850, 899,
   ];
   for (const frame of frames) {
     await renderStill({
@@ -79,6 +79,11 @@ try {
   assert.ok(
     Math.abs(clearDate - dateLuma(266)) <= 2,
     "Closing details must restore it",
+  );
+  const endPose = await readFile(`${output}/810.png`);
+  assert.ok(
+    endPose.equals(await readFile(`${output}/899.png`)),
+    "The brand pose must hold from the final chord through the cover frame",
   );
   await writeFile(
     `${output}/result.json`,

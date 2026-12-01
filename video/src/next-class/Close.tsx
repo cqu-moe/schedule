@@ -1,55 +1,63 @@
-import { useCurrentFrame } from "remotion";
+import {
+  AbsoluteFill,
+  Easing,
+  interpolate,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
 import { ArrowUpRight } from "../../../frontend/node_modules/lucide-react";
 import { Brand, DoorPlate, Film, Wall, mix, progress } from "./Film";
 import { featuredCourse } from "../product/timetable";
 
 export function Close() {
   const f = useCurrentFrame();
-  const carry = progress(f, 9, 53);
-  const lock = progress(f, 37, 60);
+  const { width } = useVideoConfig();
+  const exit = interpolate(f, [6, 60], [0, 1], {
+    easing: Easing.inOut(Easing.sin),
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const plateX = 110 + width * exit;
   return (
-    <Film>
-      <Wall />
-      <DoorPlate
-        room={featuredCourse.exampleRoom}
+    <Film style={{ backgroundColor: "var(--wall-light)" }}>
+      <Wall style={{ translate: `${width * 0.34 * exit}px 0` }} />
+      <AbsoluteFill
         style={{
-          left: mix(110, 1010, carry),
-          top: mix(300, 329, carry) - 74 * Math.sin(Math.PI * carry),
-          transform:
-            "perspective(1800px) rotateY(" +
-            -13 * carry +
-            "deg) rotateZ(" +
-            -4 * carry +
-            "deg) scale(" +
-            mix(1, 0.98, carry) +
-            ")",
-        }}
-      />
-      <div
-        style={{
-          position: "absolute",
-          left: 106,
-          top: 332,
-          opacity: lock,
-          translate: "0 " + mix(33, 0, lock) + "px",
+          display: "grid",
+          placeItems: "center",
+          // The trailing edge of the passing sign uncovers the lettering.
+          clipPath: `inset(0 ${Math.max(0, width - plateX)}px 0 0)`,
         }}
       >
-        <Brand large />
         <div
           style={{
-            fontSize: 46,
-            letterSpacing: "-.035em",
-            margin: "23px 0 58px 10px",
-            fontWeight: 550,
+            zoom: 1.22,
+            translate: `${mix(-44, 0, exit)}px 0`,
           }}
         >
-          重庆大学课程与考试日历
+          <Brand large />
+          <div
+            style={{
+              fontSize: 46,
+              letterSpacing: "-.035em",
+              margin: "23px 0 58px 10px",
+              fontWeight: 550,
+            }}
+          >
+            重庆大学课程与考试日历
+          </div>
+          <div className="nf-url">
+            <span>schedule.cqu.moe</span>
+            <ArrowUpRight size={33} strokeWidth={2.1} />
+          </div>
         </div>
-        <div className="nf-url">
-          <span>schedule.cqu.moe</span>
-          <ArrowUpRight size={33} strokeWidth={2.1} />
-        </div>
-      </div>
+      </AbsoluteFill>
+      {exit < 1 && (
+        <DoorPlate
+          room={featuredCourse.exampleRoom}
+          style={{ left: plateX, top: mix(300, 338, progress(f, 6, 21)) }}
+        />
+      )}
     </Film>
   );
 }
