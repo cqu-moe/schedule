@@ -200,6 +200,21 @@
 .nf-digit[data-letter] {
   width: 0.72em;
 }
+.nf-digit-window {
+  width: 100%;
+  height: 0.78em;
+  overflow: hidden;
+}
+.nf-digit-strip {
+  display: grid;
+  height: 100%;
+  grid-auto-rows: 100%;
+}
+.nf-digit-strip > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .nf-plate-arrow {
   position: absolute;
   bottom: 84px;

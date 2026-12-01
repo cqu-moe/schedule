@@ -57,8 +57,6 @@ export function DoorPlate({
   material?: number;
   style?: CSSProperties;
 }) {
-  const displayed = change < 0.5 ? previous : room;
-  const digitOpacity = interpolate(change, [0, 0.5, 1], [1, 0.65, 1]);
   return (
     <div className="nf-plate" style={style}>
       <div className="nf-plate-face" style={{ opacity: material }}>
@@ -79,7 +77,7 @@ export function DoorPlate({
       <div
         className="nf-plate-number"
         role="img"
-        aria-label={displayed}
+        aria-label={change < 0.5 ? previous : room}
         style={{ color: material > 0.46 ? "#fff9e9" : "var(--blue)" }}
       >
         {Array.from(
@@ -87,15 +85,25 @@ export function DoorPlate({
           (_, i) => {
             const from = previous[i] ?? "";
             const to = room[i] ?? "";
-            const changed = from !== to;
             return (
               <span
                 key={i}
                 className="nf-digit"
                 data-letter={/[A-Z]/i.test(from + to) || undefined}
-                style={changed ? { opacity: digitOpacity } : undefined}
               >
-                {displayed[i]}
+                {from === to ? (
+                  to
+                ) : (
+                  <span className="nf-digit-window">
+                    <span
+                      className="nf-digit-strip"
+                      style={{ transform: `translateY(${-100 * change}%)` }}
+                    >
+                      <span>{from}</span>
+                      <span>{to}</span>
+                    </span>
+                  </span>
+                )}
               </span>
             );
           },

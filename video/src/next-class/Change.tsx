@@ -150,7 +150,7 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
             <DoorPlate
               room={featuredCourse.exampleRoom}
               previous={featuredCourse.room}
-              change={progress(f, 165, 174)}
+              change={progress(f, 165, 191)}
               material={material}
               style={{ left: 110, top: 300, opacity: proof }}
             />
