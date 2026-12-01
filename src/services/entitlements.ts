@@ -1,5 +1,5 @@
-import type { CalendarCaps } from "../services/auth-rpc";
-import { resolveQuota } from "../services/auth-rpc";
+import type { CalendarCaps } from "./auth-rpc";
+import { resolveQuota } from "./auth-rpc";
 
 /**
  * Thrown when a request fails a caps-based entitlement check. Routes catch this

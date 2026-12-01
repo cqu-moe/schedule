@@ -1,6 +1,8 @@
+import { ACTIVE_SYNC_RUN_WINDOW_MS, MANUAL_REFRESH_COOLDOWN_MS } from "../../shared/sync";
 import { and, eq, inArray } from "drizzle-orm";
 import type { drizzle } from "drizzle-orm/d1";
-import { subscriptions, type SyncTrigger } from "../db/schema";
+import { subscriptions } from "../db/schema";
+import type { SyncTrigger } from "../../shared/sync";
 import { HarvestError } from "./cqu-harvest";
 
 type Db = ReturnType<typeof drizzle>;
@@ -22,8 +24,8 @@ export async function claimSubscriptionRun(
   now: string,
 ): Promise<SyncClaim> {
   const nowMs = Date.parse(now);
-  const activeCutoff = new Date(nowMs - 2 * 60 * 60_000).toISOString();
-  const cooldownCutoff = new Date(nowMs - 5 * 60_000).toISOString();
+  const activeCutoff = new Date(nowMs - ACTIVE_SYNC_RUN_WINDOW_MS).toISOString();
+  const cooldownCutoff = new Date(nowMs - MANUAL_REFRESH_COOLDOWN_MS).toISOString();
   const runId = crypto.randomUUID();
   const manual = trigger === "manual";
   const result = await database.prepare(`UPDATE subscriptions SET

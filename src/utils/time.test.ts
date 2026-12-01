@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { calculateCourseEventTime } from "./time";
+import { calculateCourseEventTime, chinaCalendarDay } from "./time";
+
+describe("chinaCalendarDay", () => {
+  it("uses the China calendar day across the UTC midnight boundary", () => {
+    expect(chinaCalendarDay(new Date("2026-11-30T15:59:59.999Z"))).toBe("2026-11-30");
+    expect(chinaCalendarDay(new Date("2026-11-30T16:00:00.000Z"))).toBe("2026-12-01");
+    expect(chinaCalendarDay(new Date("2026-12-31T16:00:00.000Z"))).toBe("2027-01-01");
+  });
+});
 
 describe("calculateCourseEventTime", () => {
   // 2025-02-24 is a Monday (week 1, day 1)

@@ -1,39 +1,24 @@
-import { LINK_FORMATS, type LinkFormat } from "../db/schema";
+import { LINK_FORMATS, type LinkFormat } from "../../shared/subscription";
+import { CALENDAR_RESOURCE_NAMES } from "../../shared/calendar-resources";
 
 const LINK_FORMAT_SET: ReadonlySet<string> = new Set<string>(LINK_FORMATS);
 
-/** Default resource path for a calendar link when no explicit format is given. */
-const DEFAULT_CALENDAR_PATH = "calendar.ics";
+function isLinkFormat(value: unknown): value is LinkFormat {
+  return typeof value === "string" && LINK_FORMAT_SET.has(value);
+}
 
-/** Map a {@link LinkFormat} to its public resource path under a token. */
-const FORMAT_PATHS: Record<LinkFormat, string> = {
-  ics: "calendar.ics",
-  origin_json: "origin.json",
-  data_json: "data.json",
-  csv: "data.csv",
-  web: "view.json",
-};
-
-/**
- * Build the canonical public URL for a calendar link.
- *
- * Single source of truth for the `/api/v2/calendar/<token>/<resource>` URL
- * shape, shared by the rotation endpoint and any other URL emitter. Returns
- * `null` when `publicUrl` is falsy so callers can omit the field.
- *
- * @param publicUrl - configured `PUBLIC_URL` (trailing slash tolerated)
- * @param token - the link token
- * @param format - optional {@link LinkFormat}; defaults to the `.ics` path
- */
+/** Prefer ICS for calendar clients, then the first recognized format granted by this link. */
 export function buildCalendarUrl(
   publicUrl: string | undefined,
   token: string,
-  format?: LinkFormat,
-): string | null {
-  if (!publicUrl) return null;
+  formatsJson: string,
+): string | undefined {
+  if (!publicUrl) return;
+  const formats = storedFormats(formatsJson);
+  const format = formats.includes("ics") ? "ics" : formats[0];
+  if (!format) return;
   const base = publicUrl.replace(/\/$/, "");
-  const path = format ? FORMAT_PATHS[format] : DEFAULT_CALENDAR_PATH;
-  return `${base}/api/v2/calendar/${token}/${path}`;
+  return `${base}/api/v2/calendar/${token}/${CALENDAR_RESOURCE_NAMES[format]}`;
 }
 
 /**
@@ -49,24 +34,49 @@ export function parseFormats(raw: unknown): LinkFormat[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new Error("INVALID_FORMATS");
   }
-  const seen = new Set<string>(raw as unknown[] as string[]);
-  for (const f of seen) {
-    if (!LINK_FORMAT_SET.has(f)) {
-      throw new Error("INVALID_FORMATS");
-    }
+  const formats = new Set<LinkFormat>();
+  for (const value of raw) {
+    if (!isLinkFormat(value)) throw new Error("INVALID_FORMATS");
+    formats.add(value);
   }
-  return [...seen] as LinkFormat[];
+  return [...formats];
 }
 
 /**
- * Return whether a stored formats JSON array (TEXT column) permits `fmt`.
- * Malformed JSON or non-array content yields `false` (deny by default).
+ * Stored rows may include retired or unknown values. Keep the recognized
+ * formats in their original order for permission checks and public summaries.
  */
-export function linkAllows(formatsJson: string, fmt: LinkFormat): boolean {
+function storedFormats(formatsJson: string): LinkFormat[] {
   try {
-    const parsed = JSON.parse(formatsJson) as unknown;
-    return Array.isArray(parsed) && parsed.includes(fmt);
+    const parsed: unknown = JSON.parse(formatsJson);
+    return Array.isArray(parsed) ? parsed.filter(isLinkFormat) : [];
   } catch {
-    return false;
+    return [];
   }
+}
+
+export function linkAllows(formatsJson: string, fmt: LinkFormat): boolean {
+  return storedFormats(formatsJson).includes(fmt);
+}
+
+/** Fields of a calendar_links row needed to build the public link summary. */
+interface LinkSummaryRow {
+  id: string;
+  token: string;
+  label: string | null;
+  formats: string;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+/** Serialize a calendar_links row into the public link summary shape. */
+export function toLinkSummary(link: LinkSummaryRow) {
+  return {
+    id: link.id,
+    token: link.token,
+    label: link.label,
+    formats: storedFormats(link.formats),
+    is_default: link.isDefault,
+    is_active: link.isActive,
+  };
 }

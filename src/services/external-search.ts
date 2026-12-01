@@ -1,65 +1,8 @@
+import { isRecord, parseSearchResult, type ExternalSearchArgs, type ExternalSearchResult, type ExternalSession, type ExternalDepartment } from "./external-search-contract";
 import type { Env } from "../types";
 import { errorResponse } from "../utils/error";
 import { lookupDirectory, markDirectoryForeground, observeDirectorySession, cacheDirectoryCourse, directorySessionMatches } from "./external-directory";
 
-export interface ExternalSearchArgs {
-  clientId: string;
-  clientSecret: string;
-  userId: string;
-  sourceType: "department" | "admin_class" | "instructor" | "room" | "laboratory" | "course_catalog" | "course";
-  departmentId?: string;
-  departmentName?: string;
-  grade?: string;
-  keyword?: string;
-  courseId?: string;
-  courseName?: string;
-  expectedSessionId?: string;
-  deadlineAt?: number;
-}
-export interface ExternalSession { id: string; name: string }
-export interface ExternalDepartment { id: string; name: string; children?: ExternalDepartment[] }
-export interface ExternalItem { id: string; name: string; extra: string }
-export type ExternalSearchResult =
-  | { contractVersion: 1; sourceType: "department"; session: ExternalSession; departments: ExternalDepartment[] }
-  | { contractVersion: 1; sourceType: "admin_class" | "instructor" | "room" | "laboratory" | "course_catalog"; session: ExternalSession; items: ExternalItem[]; truncated: boolean }
-  | { contractVersion: 1; sourceType: "course"; course: { id: string; name: string }; session: ExternalSession; items: ExternalItem[]; truncated: boolean };
-
-type RecordValue = Record<string, unknown>;
-function record(v: unknown): v is RecordValue { return typeof v === "object" && v !== null && !Array.isArray(v); }
-function text(v: unknown, max = 200): v is string {
-  return typeof v === "string" && v.trim().length > 0 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
-}
-function departments(value: unknown, depth = 0): ExternalDepartment[] | null {
-  if (!Array.isArray(value) || value.length > 1000 || depth > 8) return null;
-  const output: ExternalDepartment[] = [];
-  for (const item of value) {
-    if (!record(item) || !text(item.id, 100) || !text(item.name)) return null;
-    const children = item.children === undefined ? undefined : departments(item.children, depth + 1);
-    if (children === null) return null;
-    output.push({ id: item.id, name: item.name, ...(children ? { children } : {}) });
-  }
-  return output;
-}
-function parseResult(value: unknown, sourceType: ExternalSearchArgs["sourceType"]): ExternalSearchResult | null {
-  if (!record(value) || value.contractVersion !== 1 || value.sourceType !== sourceType || !record(value.session)) return null;
-  if (!text(value.session.id, 100) || !text(value.session.name, 100)) return null;
-  const session = { id: value.session.id, name: value.session.name };
-  if (sourceType === "department") {
-    const nodes = departments(value.departments);
-    return nodes ? { contractVersion: 1, sourceType, session, departments: nodes } : null;
-  }
-  if (!Array.isArray(value.items) || typeof value.truncated !== "boolean") return null;
-  const items: ExternalItem[] = [];
-  for (const row of value.items.slice(0, 200)) {
-    if (!record(row) || !text(row.id, 100) || !text(row.name) || typeof row.extra !== "string" || row.extra.length > 200 || /[\u0000-\u001f\u007f]/.test(row.extra)) return null;
-    items.push({ id: row.id, name: row.name, extra: row.extra });
-  }
-  if (sourceType === "course") {
-    if (!record(value.course) || !text(value.course.id, 100) || !text(value.course.name)) return null;
-    return { contractVersion: 1, sourceType, session, items, course: { id: value.course.id, name: value.course.name }, truncated: value.truncated || value.items.length > 200 };
-  }
-  return { contractVersion: 1, sourceType, session, items, truncated: value.truncated || value.items.length > 200 };
-}
 function searchError(code: unknown): Response {
   switch (code) {
     case "TGT_EXPIRED": case "SESSION_INACTIVE": case "NO_CQU_BINDING": case "CQU_SESSION_INACTIVE": case "needs_reauth": case "NEEDS_REAUTH":
@@ -93,7 +36,7 @@ export async function searchExternal(env: Env, userId: string, input: Omit<Exter
   if (!options.fresh) {
     try {
       const cached = await lookupDirectory(env, userId, input);
-      const parsed = cached && parseResult(cached, input.sourceType);
+      const parsed = cached && parseSearchResult(cached, input.sourceType);
       if (parsed) return parsed;
     } catch { /* Directory outages fall back to the existing authorized lookup. */ }
   }
@@ -104,8 +47,8 @@ export async function searchExternal(env: Env, userId: string, input: Omit<Exter
       const term = await env.CACHE.get(`${prefix}:current`);
       if (term) {
         const cached = await env.CACHE.get(`${prefix}:${await digest(term)}`, "json");
-        if (record(cached) && typeof cached.expiresAt === "number" && cached.expiresAt > Date.now()) {
-          const result = parseResult(cached.result, input.sourceType);
+        if (isRecord(cached) && typeof cached.expiresAt === "number" && cached.expiresAt > Date.now()) {
+          const result = parseSearchResult(cached.result, input.sourceType);
           if (result?.session.id === term && await directorySessionMatches(env, term)) return result;
         }
       }
@@ -119,8 +62,8 @@ export async function searchExternal(env: Env, userId: string, input: Omit<Exter
     await markDirectoryForeground(env, userId);
     raw = await env.AUTH.cquExternalSearch({ ...input, clientId: env.CALENDAR_CLIENT_ID, clientSecret: env.CALENDAR_CLIENT_SECRET, userId, deadlineAt: Math.min(input.deadlineAt ?? Infinity, Date.now() + 90_000) });
   } catch { return searchError("UNAVAILABLE"); }
-  if (record(raw) && "error" in raw) return searchError(raw.error);
-  const result = parseResult(raw, input.sourceType);
+  if (isRecord(raw) && "error" in raw) return searchError(raw.error);
+  const result = parseSearchResult(raw, input.sourceType);
   if (!result) return searchError("SCHEMA_INVALID");
   try { await observeDirectorySession(env, result.session.id, requestedAt); }
   catch { return searchError("UNAVAILABLE"); }

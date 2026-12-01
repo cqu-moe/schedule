@@ -8,7 +8,6 @@ import type {
   CalendarCaps,
   VerifiedSession,
 } from "../../services/auth-rpc";
-import { CQUAPIClient } from "../../services/cqu-api";
 import externalV2 from "./external";
 
 beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS));
@@ -82,21 +81,29 @@ afterEach(() => {
 //  在 cap/bearer/CQU 调用之前短路,绝不暴露 WAF。恢复只需翻 EXTERNAL_DISABLED。
 describe("external soft-disabled", () => {
   it("GET /search → 503 EXTERNAL_UNAVAILABLE (before any CQU call)", async () => {
-    const spy = vi.spyOn(CQUAPIClient.prototype, "searchInstructor");
-    const app = buildApp("userA");
+    const search = vi.fn();
+    const app = buildApp("userA", FULL_CAPS, {
+      EXTERNAL_SUBSCRIPTION_TYPES: "",
+      AUTH: { ...fakeAuth("userA", FULL_CAPS), cquExternalSearch: search },
+    });
     const res = await app.request("/search?source_type=instructor&keyword=张");
     expect(res.status).toBe(503);
     const body = (await res.json()) as { detail: { error: { code: string } } };
     expect(body.detail.error.code).toBe("EXTERNAL_UNAVAILABLE");
-    expect(spy).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
   });
 
   it("GET /departments → 503 EXTERNAL_UNAVAILABLE", async () => {
-    const app = buildApp("userA");
+    const search = vi.fn();
+    const app = buildApp("userA", FULL_CAPS, {
+      EXTERNAL_SUBSCRIPTION_TYPES: "",
+      AUTH: { ...fakeAuth("userA", FULL_CAPS), cquExternalSearch: search },
+    });
     const res = await app.request("/departments");
     expect(res.status).toBe(503);
     const body = (await res.json()) as { detail: { error: { code: string } } };
     expect(body.detail.error.code).toBe("EXTERNAL_UNAVAILABLE");
+    expect(search).not.toHaveBeenCalled();
   });
 });
 

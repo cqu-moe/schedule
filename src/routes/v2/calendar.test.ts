@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
-import { env } from "cloudflare:test";
+import { env, applyD1Migrations } from "cloudflare:test";
 import { Hono } from "hono";
 import { drizzle } from "drizzle-orm/d1";
-import { subscriptions, calendarLinks, LINK_FORMATS } from "../../db/schema";
+import { subscriptions, calendarLinks } from "../../db/schema";
+import { LINK_FORMATS } from "../../../shared/subscription";
+import type { CalendarData } from "../../../shared/calendar";
 import type { Env } from "../../types";
 import * as telemetry from "../../lib/posthog";
 import calendarV2 from "./calendar";
@@ -108,70 +110,10 @@ async function insertLink(
   return token;
 }
 
-// ── Schema setup (mirrors subscriptions.test.ts) ─────────────────────────────
+// ── Schema setup ─────────────────────────────────────────────────────────────
 
 beforeAll(async () => {
-  await env.DB.prepare("DROP TABLE IF EXISTS calendar_links").run();
-  await env.DB.prepare("DROP TABLE IF EXISTS subscriptions").run();
-
-  await env.DB.prepare(
-    `CREATE TABLE subscriptions (
-      source_course_id text, source_course_name text, reselection_requested_at text,
-      source_version integer NOT NULL DEFAULT 0,
-      external_state text NOT NULL DEFAULT 'active',
-      target_revision integer NOT NULL DEFAULT 0,
-      import_quality text,
-      skipped_count integer NOT NULL DEFAULT 0,
-      id text PRIMARY KEY NOT NULL,
-      user_id text NOT NULL,
-      source_type text NOT NULL,
-      source_id text NOT NULL,
-      source_name text NOT NULL,
-      session_id text,
-      session_name text,
-      semester_start text,
-      is_personal integer NOT NULL DEFAULT 0,
-      is_active integer NOT NULL DEFAULT 1,
-      ics_content text,
-      courses_json text,
-      exams_json text,
-      last_synced_at text,
-      sync_status text NOT NULL DEFAULT 'idle', sync_run_id text, sync_trigger text,
-      sync_requested_at text, sync_started_at text, sync_finished_at text,
-      sync_error_code text, sync_error_message text,
-      session_recovery_attempts integer NOT NULL DEFAULT 0,
-      manual_refresh_at text,
-      created_at text NOT NULL,
-      updated_at text NOT NULL
-    )`,
-  ).run();
-  await env.DB.prepare(
-    `CREATE UNIQUE INDEX uq_user_source_session ON subscriptions (user_id, source_type, source_id, session_id)`,
-  ).run();
-  await env.DB.prepare(
-    `CREATE INDEX idx_subscriptions_user_id ON subscriptions (user_id)`,
-  ).run();
-
-  await env.DB.prepare(
-    `CREATE TABLE calendar_links (
-      id text PRIMARY KEY NOT NULL,
-      subscription_id text NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
-      token text NOT NULL,
-      label text,
-      formats text NOT NULL,
-      personal_view_type text,
-      is_default integer NOT NULL DEFAULT 0,
-      is_active integer NOT NULL DEFAULT 1,
-      created_at text NOT NULL,
-      updated_at text NOT NULL
-    )`,
-  ).run();
-  await env.DB.prepare(
-    `CREATE UNIQUE INDEX calendar_links_token_unique ON calendar_links (token)`,
-  ).run();
-  await env.DB.prepare(
-    `CREATE INDEX idx_calendar_links_subscription_id ON calendar_links (subscription_id)`,
-  ).run();
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
 });
 
 beforeEach(async () => {
@@ -185,7 +127,7 @@ describe("default (all-format) link", () => {
   it("reports delivery success and gated or corrupted-data failures without the token", async () => {
     const sid = await insertSub();
     const token = await insertLink(sid, ["ics"], { token: "delivery-token" });
-    const corruptedSid = await insertSub({ coursesJson: "{corrupted" });
+    const corruptedSid = await insertSub({ sourceId: "corrupted-source", coursesJson: "{corrupted" });
     const corruptedToken = await insertLink(corruptedSid, ["origin_json"], {
       token: "corrupted-delivery-token",
     });
@@ -386,6 +328,31 @@ describe("default (all-format) link", () => {
     };
     expect(body.semester).toBe("2024秋");
     expect(body.events.length).toBe(4);
+  });
+
+  it("view.json and data.json expose the same CalendarData events", async () => {
+    const sid = await insertSub();
+    const token = await insertLink(sid, [...LINK_FORMATS], { token: "parity" });
+    const app = buildApp();
+
+    const view = (await (await app.request(`/${token}/view.json`)).json()) as CalendarData;
+    const data = (await (await app.request(`/${token}/data.json`)).json()) as CalendarData;
+
+    expect(view).toEqual({ ...data, generated_at: expect.any(String) });
+    expect(view.events.map((event) => event.type)).toEqual(["course", "course", "course", "exam"]);
+    expect(view.events[3]).toMatchObject({ instructor: null, day_of_week: null, week: null });
+  });
+
+  it("both JSON formats normalise a missing semester_start to an empty string", async () => {
+    const sid = await insertSub({ semesterStart: null, sessionName: null });
+    const token = await insertLink(sid, [...LINK_FORMATS], { token: "no-semester" });
+    const app = buildApp();
+
+    for (const resource of ["view.json", "data.json"]) {
+      const body = (await (await app.request(`/${token}/${resource}`)).json()) as CalendarData;
+      expect(body.semester).toBe("");
+      expect(body.semester_start).toBe("");
+    }
   });
 });
 

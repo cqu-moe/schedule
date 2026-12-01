@@ -1,12 +1,12 @@
 import { Hono, type Context } from "hono";
 import type { SessionEnv } from "../../middleware/session";
-import { assertFlag, EntitlementError } from "../../middleware/entitlements";
+import { assertFlag, EntitlementError } from "../../services/entitlements";
 import { externalAvailability } from "../../config/external-availability";
 import { findDepartment, searchExternal } from "../../services/external-search";
 import { issueExternalSelection, resolveExternalCourseSelection } from "../../services/external-target";
 import { expireCourseSubscriptions, type CourseTermObservation } from "../../services/external-term";
 import type { Env } from "../../types";
-import { errorResponse } from "../../utils/error";
+import { entitlementErrorResponse, errorResponse } from "../../utils/error";
 
 const app = new Hono<SessionEnv>();
 
@@ -31,8 +31,7 @@ function authorize(c: Context<SessionEnv>): Response | null {
   }
   try { assertFlag(c.get("caps").calendar, "external", "外部订阅"); }
   catch (error) {
-    if (error instanceof EntitlementError) return errorResponse(error.code, error.message, error.status);
-    throw error;
+    return entitlementErrorResponse(error);
   }
   const binding = c.get("cquBindStatus");
   if (binding === undefined) return errorResponse("EXTERNAL_UNAVAILABLE", "暂时无法确认学校绑定状态，请稍后重试", 503);
@@ -50,8 +49,9 @@ app.use("*", async (c, next) => {
 app.get("/search", async (c) => {
   const denied = authorize(c);
   if (denied) return denied;
-  const sourceType = c.req.query("source_type");
-  if ((sourceType !== "admin_class" && sourceType !== "instructor" && sourceType !== "room" && sourceType !== "laboratory" && sourceType !== "course") || !externalAvailability(c.env, c.get("user").id).search_types.includes(sourceType)) return errorResponse("BAD_REQUEST", "暂不支持此课表来源", 400);
+  const requestedType = c.req.query("source_type");
+  const sourceType = externalAvailability(c.env, c.get("user").id).search_types.find(type => type === requestedType);
+  if (!sourceType) return errorResponse("BAD_REQUEST", "暂不支持此课表来源", 400);
   if (c.req.query("session_id") !== undefined) return errorResponse("BAD_REQUEST", "仅支持学校当前学期", 400);
   const keyword = (c.req.query("keyword") ?? "").trim();
   const departmentId = c.req.query("department_id") ?? "";
@@ -98,7 +98,7 @@ app.get("/teaching-classes", async (c) => {
     const selectionToken = await issueExternalSelection(c.env, userId, result);
     return c.json({ session: result.session, course: result.course, stage: "classes", results: result.items, truncated: result.truncated, selection_token: selectionToken });
   } catch (error) {
-    if (error instanceof EntitlementError) return errorResponse(error.code, error.message, error.status);
+    if (error instanceof EntitlementError) return entitlementErrorResponse(error);
     return errorResponse("EXTERNAL_UNAVAILABLE", "暂时无法查询教学班，请稍后重试", 503);
   }
 });

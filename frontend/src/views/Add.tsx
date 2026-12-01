@@ -28,15 +28,12 @@ import { AUTH_BASE_URL, authCquBindUrl } from '@/config/auth'
 import { useButtonFeedback } from '@/hooks/useButtonFeedback'
 import { usePersonalSetup } from '@/hooks/usePersonalSetup'
 import { useSubscriptions } from '@/hooks/useSubscriptions'
+import { SOURCE_TYPE_LABELS } from '@/lib/sourceLabels'
 import { useSession } from '@/providers/app'
-import type { DepartmentNode, SearchResult, SourceType, ExternalAvailability, ExternalSession } from '@/types/api'
+import type { DepartmentNode, SearchResult, SourceType, ExternalSourceType, ExternalAvailability, ExternalSession } from '@/types/api'
 import { apiErrorCode, parseApiError } from '@/utils/error'
+import { EXTERNAL_SOURCE_TYPE_LIST } from '../../../shared/subscription'
 import './add.css'
-
-type ExternalSourceType = Extract<
-  SourceType,
-  'instructor' | 'room' | 'laboratory' | 'course' | 'admin_class'
->
 
 interface PersonalOption {
   sourceType: SourceType
@@ -72,14 +69,6 @@ const personalOptions: PersonalOption[] = [
     sourceName: '我的考试',
   },
 ]
-
-const SOURCE_LABELS: Record<ExternalSourceType, string> = {
-  instructor: '教师',
-  room: '教室',
-  laboratory: '实验室',
-  course: '课程',
-  admin_class: '行政班',
-}
 
 const SEARCH_PLACEHOLDERS: Record<ExternalSourceType, string> = {
   instructor: '输入教师姓名或工号',
@@ -178,7 +167,7 @@ export default function Add() {
     setConfigStatus('loading')
     try {
       const config = await api.getMe()
-      const supported = Object.keys(SOURCE_LABELS) as ExternalSourceType[]
+      const supported = EXTERNAL_SOURCE_TYPE_LIST
       const search_types = supported.filter(type => config.external?.search_types?.includes(type))
       const create_types = search_types.filter(type => config.external?.create_types?.includes(type))
       setAvailability({ search_types, create_types })
@@ -769,7 +758,7 @@ export default function Add() {
                   {!reselectMode && <TabsList className="add-source-tabs" aria-label="来源类型">
                     {availability.search_types.map((type) => (
                       <TabsTrigger className="add-touch-control" key={type} value={type} disabled={submitting}>
-                        {SOURCE_LABELS[type]}
+                        {SOURCE_TYPE_LABELS[type]}
                       </TabsTrigger>
                     ))}
                   </TabsList>}
@@ -855,7 +844,7 @@ export default function Add() {
 
                       {sourceType !== 'admin_class' && !selectedCourse && (
                         <div className="add-field">
-                        <Label htmlFor="external-keyword">搜索{SOURCE_LABELS[sourceType]}</Label>
+                        <Label htmlFor="external-keyword">搜索{SOURCE_TYPE_LABELS[sourceType]}</Label>
                         <div className="add-search-field">
                           <Search aria-hidden />
                           <Input
@@ -863,7 +852,7 @@ export default function Add() {
                             id="external-keyword"
                             aria-describedby="external-search-help"
                             ref={courseInput}
-                            aria-label={`搜索${SOURCE_LABELS[sourceType]}`}
+                            aria-label={`搜索${SOURCE_TYPE_LABELS[sourceType]}`}
                             placeholder={SEARCH_PLACEHOLDERS[sourceType]}
                             value={keyword}
                             disabled={submitting}

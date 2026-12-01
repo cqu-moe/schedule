@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import type { ScheduleSyncMessage } from "../cron/schedule-sync";
+import type { ScheduleSyncMessage } from "../types/queues";
 import { searchExternal } from "./external-search";
 
 const CHECK_INTERVAL = 6 * 60 * 60_000;

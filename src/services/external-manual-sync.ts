@@ -1,8 +1,10 @@
+import { MANUAL_REFRESH_COOLDOWN_MS, type SyncQueuedResponse, type SyncStatus } from "../../shared/sync";
 import { drizzle } from "drizzle-orm/d1";
 import { externalAvailability } from "../config/external-availability";
-import type { ExternalSourceType } from "../db/schema";
-import { EntitlementError } from "../middleware/entitlements";
-import { CHINA_TZ_OFFSET_MS } from "../utils/time";
+import type { ExternalSourceType } from "../../shared/subscription";
+import type { ExternalState } from "../../shared/external";
+import { EntitlementError } from "./entitlements";
+import { chinaCalendarDay } from "../utils/time";
 import type { CalendarCaps, CquBindStatus } from "./auth-rpc";
 import { resolveQuota } from "./auth-rpc";
 import { markSyncError } from "./sync-status";
@@ -12,7 +14,6 @@ import {
 } from "../lib/sync-telemetry";
 import type { Env } from "../types";
 
-const MANUAL_REFRESH_COOLDOWN_MS = 5 * 60_000;
 
 export class ExternalManualRefreshCooldownError extends Error {
   constructor(readonly manualRefreshAt: string) {
@@ -20,13 +21,8 @@ export class ExternalManualRefreshCooldownError extends Error {
   }
 }
 
-export interface ExternalManualSyncResult {
-  status: "queued";
-  run_id: string;
-  affected_subscription_ids: string[];
-  cooldown_until: string;
-  manual_remaining: number | null;
-}
+/** 外部路径总是返回剩余额度；null 表示无限。 */
+export type ExternalManualSyncResult = SyncQueuedResponse & { manual_remaining: number | null };
 
 interface ExternalManualSubscription {
   id: string;
@@ -34,16 +30,12 @@ interface ExternalManualSubscription {
   source_type: ExternalSourceType;
   source_version: number;
   target_revision: number;
-  external_state: "active" | "expired" | "reselecting";
+  external_state: ExternalState;
   is_active: number;
-  sync_status: "idle" | "queued" | "running" | "success" | "error";
+  sync_status: SyncStatus;
   sync_run_id: string | null;
   sync_requested_at: string | null;
   manual_refresh_at: string | null;
-}
-
-export function externalManualQuotaDate(now = new Date()): string {
-  return new Date(now.getTime() + CHINA_TZ_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 export async function getExternalManualRemaining(
@@ -58,7 +50,7 @@ export async function getExternalManualRemaining(
 
   const usage = await env.DB.prepare(
     "SELECT used_count FROM external_manual_refresh_usage WHERE user_id=? AND quota_date=?",
-  ).bind(userId, externalManualQuotaDate(now)).first<{ used_count: number }>();
+  ).bind(userId, chinaCalendarDay(now)).first<{ used_count: number }>();
   return Math.max(limit - (usage?.used_count ?? 0), 0);
 }
 
@@ -139,7 +131,7 @@ export async function requestExternalManualSync(
 ): Promise<ExternalManualSyncResult> {
   const nowDate = new Date();
   const now = nowDate.toISOString();
-  const quotaDate = externalManualQuotaDate(nowDate);
+  const quotaDate = chinaCalendarDay(nowDate);
   const cooldownCutoff = new Date(nowDate.getTime() - MANUAL_REFRESH_COOLDOWN_MS).toISOString();
   let sub = await readSubscription(env, userId, subscriptionId);
   if (!sub) throw new EntitlementError("NOT_FOUND", 404, "订阅不存在");

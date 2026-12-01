@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import api from '@/api'
-import { useSubscriptions } from '@/hooks/useSubscriptions'
+import { deriveSubscriptionQuota, useSubscriptions } from '@/hooks/useSubscriptions'
 import { AppContext } from '@/providers/app'
 import { defaultMockSession } from '@/test-utils'
 import { mockSubscription } from '@/test-utils'
@@ -117,5 +117,35 @@ describe('useSubscriptions', () => {
     act(() => result.current.reset())
     expect(result.current.subscriptions).toHaveLength(0)
     expect(result.current.personalSetup).toBeNull()
+  })
+
+  it('derives creation and share quotas from the same rule for every consumer', () => {
+    const links = (count: number) => Array.from({ length: count }, (_, index) => ({
+      id: `link-${index}`,
+      token: `token-${index}`,
+      label: null,
+      formats: ['ics' as const],
+      is_default: index === 0,
+    }))
+    const subscriptions = [
+      mockSubscription({ id: 'personal', source_version: 0, links: links(2) }),
+      mockSubscription({ id: 'legacy', source_version: 0, is_personal: false, links: links(1) }),
+      mockSubscription({ id: 'external', source_version: 1, is_personal: false, links: links(4) }),
+    ]
+
+    const unlimited = deriveSubscriptionQuota(subscriptions, () => null)
+    expect(unlimited).toEqual({
+      creationCount: 1,
+      shareLinkCount: 4,
+      atLimit: false,
+      atShareLimit: false,
+    })
+
+    const reached = deriveSubscriptionQuota(
+      subscriptions,
+      key => key === 'sub_limit' ? 1 : 4,
+    )
+    expect(reached.atLimit).toBe(true)
+    expect(reached.atShareLimit).toBe(true)
   })
 })

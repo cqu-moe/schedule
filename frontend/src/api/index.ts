@@ -1,4 +1,5 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import { CALENDAR_RESOURCE_NAMES } from '../../../shared/calendar-resources'
 import type {
   MeResponse,
   SubscriptionList,
@@ -359,7 +360,7 @@ export default {
   /** GET /api/v2/calendar/:token/view.json — used by the /view page (FE-4). */
   async getViewData(token: string): Promise<CalendarData> {
     const response = await client.get<CalendarData>(
-      `/calendar/${encodeURIComponent(token)}/view.json`,
+      `/calendar/${encodeURIComponent(token)}/${CALENDAR_RESOURCE_NAMES.web}`,
       { suppressAuthRedirect: true },
     )
     return response.data

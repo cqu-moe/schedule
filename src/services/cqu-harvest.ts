@@ -12,7 +12,8 @@ import {
   type FullSessionListResponse,
   type ExamListResponse,
 } from "./cqu-api";
-import type { SessionContext, PersonalScheduleData } from "./sync";
+import type { SessionContext } from "./sync";
+import type { PersonalScheduleData } from "../domain/schedule";
 
 // ── Personal-curriculum harvest recipe ───────────────────────────────────────
 //

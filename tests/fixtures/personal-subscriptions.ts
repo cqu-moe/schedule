@@ -1,11 +1,10 @@
 import { drizzle } from "drizzle-orm/d1";
 import { eq } from "drizzle-orm";
 import {
-  LINK_FORMATS,
-  PERSONAL_VIEW_TYPES,
   subscriptions,
   type Subscription,
 } from "../../src/db/schema";
+import { LINK_FORMATS, PERSONAL_VIEW_TYPES } from "../../shared/subscription";
 
 export async function seedPersonal(
   db: D1Database,

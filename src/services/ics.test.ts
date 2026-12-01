@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { generateCoursesIcs, generateExamsIcs, mergeIcs } from "./ics";
-import type { CourseEntry, ExamEntry } from "./cqu-api";
+import type { CourseEntry, ExamEntry } from "../domain/schedule";
 
 const testCourse: CourseEntry = {
   name: "高等数学",

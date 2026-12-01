@@ -1,11 +1,10 @@
+import { renderScheduleChangeEmail, createScheduleNotificationMessages } from "./schedule-email";
 import { describe, expect, it } from "vitest";
 import {
   diffFutureSchedule,
   normalizeSchedule,
-  renderScheduleChangeEmail,
-  createScheduleNotificationMessages,
 } from "./schedule-notifications";
-import type { PersonalScheduleData } from "./sync";
+import type { PersonalScheduleData } from "../domain/schedule";
 
 const course = (overrides: Partial<PersonalScheduleData["courses"][number]> = {}) => ({
   name: "高等数学",

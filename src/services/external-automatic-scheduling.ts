@@ -1,3 +1,4 @@
+import { ACTIVE_SYNC_RUN_WINDOW_MS } from "../../shared/sync";
 import type { CalendarCaps } from "./auth-rpc";
 
 /** Returns the granted automatic interval, or null when automatic syncing is off. */
@@ -39,7 +40,7 @@ export async function claimExternalAutomaticRun(
   },
 ): Promise<string | null> {
   const now = new Date().toISOString();
-  const activeCutoff = new Date(Date.parse(now) - 2 * 60 * 60_000).toISOString();
+  const activeCutoff = new Date(Date.parse(now) - ACTIVE_SYNC_RUN_WINDOW_MS).toISOString();
   const runId = crypto.randomUUID();
   const result = await database.prepare(`UPDATE subscriptions SET
     sync_run_id=?,sync_trigger='cron',sync_status='queued',sync_requested_at=?,

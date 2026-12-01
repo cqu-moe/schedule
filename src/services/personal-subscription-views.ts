@@ -6,12 +6,18 @@ import {
   type PersonalSubscriptionView,
   type Subscription,
 } from "../db/schema";
+import { PERSONAL_VIEW_TYPES, type PersonalViewType } from "../../shared/subscription";
 
-export const PERSONAL_VIEWS = [
-  { sourceType: "personal_all", sourceName: "我的全部课表" },
-  { sourceType: "personal_courses", sourceName: "我的课程" },
-  { sourceType: "personal_exams", sourceName: "我的考试" },
-] as const;
+const PERSONAL_VIEW_SOURCE_NAMES = {
+  personal_all: "我的全部课表",
+  personal_courses: "我的课程",
+  personal_exams: "我的考试",
+} as const satisfies Record<PersonalViewType, string>;
+
+/** 固定的三个个人视图，顺序由共享的 PERSONAL_VIEW_TYPES 决定。 */
+export const PERSONAL_VIEWS: readonly { sourceType: PersonalViewType; sourceName: string }[] = PERSONAL_VIEW_TYPES.map(
+  (sourceType) => ({ sourceType, sourceName: PERSONAL_VIEW_SOURCE_NAMES[sourceType] }),
+);
 
 export type ResolvedOwnedSubscription = {
   subscription: Subscription;
@@ -44,6 +50,23 @@ export async function resolveOwnedSubscription(
     .where(and(eq(subscriptions.id, sid), eq(subscriptions.userId, userId)))
     .limit(1);
   return subscription ? { subscription, view: null } : null;
+}
+
+/** A canonical personal id addresses its all view in detail and link-management routes. */
+export async function resolveOwnedSubscriptionView(
+  database: D1Database,
+  userId: string,
+  sid: string,
+): Promise<ResolvedOwnedSubscription | null> {
+  const owner = await resolveOwnedSubscription(database, userId, sid);
+  if (!owner || owner.view || owner.subscription.sourceType !== "personal") return owner;
+
+  const view = await drizzle(database).select().from(personalSubscriptionViews)
+    .where(and(
+      eq(personalSubscriptionViews.subscriptionId, owner.subscription.id),
+      eq(personalSubscriptionViews.sourceType, "personal_all"),
+    )).get();
+  return view ? { subscription: owner.subscription, view } : null;
 }
 
 export async function listPersonalViews(

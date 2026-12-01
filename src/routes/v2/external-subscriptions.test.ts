@@ -10,7 +10,7 @@ import external from "./external";
 import subscriptions from "./subscriptions";
 import calendar from "./calendar";
 import { processScheduleSyncBatch } from "../../cron/schedule-sync";
-import type { ScheduleSyncMessage } from "../../cron/schedule-sync";
+import type { ScheduleSyncMessage } from "../../types/queues";
 import worker from "../../index";
 
 const CAPS: CalendarCaps = { sync: true, external: true, share: true, change_notification: false,
