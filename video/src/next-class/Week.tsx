@@ -34,13 +34,13 @@ export function Week({
   }, [flying, box.w, ref]);
   const land = progress(f, 86, 125);
   const reveal = progress(f, 82, 119);
-  const dismiss = canvas ? progress(f, 247, 269) : 0;
-  const detailIn = progress(f, 191, 217);
-  const detail = detailIn * (1 - dismiss);
+  const dismiss = canvas ? progress(f, 247, 265) : progress(f, 277, 297);
+  const detail = progress(f, 191, 213) * (1 - dismiss);
   const hide = canvas ? progress(f, 255, 270) : progress(f, 277, 296);
   const sheet = { x: 110, y: 200, w: 1700, h: 740 };
   const target = { x: sheet.x + box.x, y: sheet.y + box.y };
   const point = { x: target.x + 0.63 * box.w, y: target.y + 0.43 * box.h };
+  const detailWidth = 680;
   const pull = progress(f, 0, 48);
   const travel =
     dock.w > 0
@@ -251,52 +251,18 @@ export function Week({
           }}
         />
       )}
-      {f >= 178 && (
-        <svg
-          width="1920"
-          height="1080"
-          style={{
-            position: "absolute",
-            inset: 0,
-            opacity: detail * (1 - hide),
-          }}
-          aria-hidden
-        >
-          <path
-            d={
-              "M " +
-              (target.x + box.w) +
-              " " +
-              (target.y + box.h / 2) +
-              " H 592 Q 618 " +
-              (target.y + box.h / 2) +
-              " 644 " +
-              (target.y + box.h / 2 - 25) +
-              " L 847 501 Q 865 480 884 480 H 974"
-            }
-            stroke="#13559b"
-            strokeWidth="3"
-            fill="none"
-            pathLength="1"
-            strokeDasharray="1"
-            strokeDashoffset={1 - detail}
-          />
-        </svg>
-      )}
-      {f >= 185 && detail > 0 && (
+      {detail > 0 && box.w > 0 && (
         <div
-          className="nf-sheet"
+          className="nf-sheet nf-course-detail"
           style={{
-            position: "absolute",
-            left: mix(956, point.x, dismiss),
-            top: mix(350, point.y - 130, dismiss),
-            width: 720,
-            transformOrigin: dismiss ? "0 130px" : "0 60%",
-            transform: `translateY(${mix(29, 0, detailIn)}px) scale(${mix(0.92, 1, detailIn) * mix(1, 0.16, dismiss)})`,
-            opacity: detailIn * (canvas ? 1 - progress(f, 255, 269) : 1),
+            left: target.x + (box.w + 22) * detail,
+            top: target.y + box.h / 2,
+            width: detailWidth,
+            scale: mix(box.w / detailWidth, 1, detail),
+            opacity: Math.min(1, detail * 2),
           }}
         >
-          <ProductUi width={400} zoom={1.8}>
+          <ProductUi width={400} zoom={detailWidth / 400}>
             <EventDetail course />
           </ProductUi>
         </div>

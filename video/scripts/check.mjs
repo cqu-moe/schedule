@@ -29,8 +29,9 @@ try {
   assert.equal(composition.durationInFrames / composition.fps, 30);
   assert.equal(composition.width / composition.height, 16 / 9);
   const frames = [
-    0, 75, 105, 120, 160, 225, 266, 280, 291, 304, 315, 321, 375, 411, 435, 450,
-    467, 480, 495, 507, 540, 600, 635, 660, 705, 749, 795, 850, 899,
+    0, 75, 105, 120, 160, 198, 225, 253, 266, 280, 291, 304, 315, 321, 375, 411,
+    435, 450, 467, 480, 495, 507, 540, 600, 635, 660, 664, 669, 705, 749, 795,
+    850, 899,
   ];
   for (const frame of frames) {
     await renderStill({

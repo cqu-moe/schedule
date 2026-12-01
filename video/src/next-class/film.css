@@ -180,24 +180,25 @@
 }
 .nf-plate-number {
   position: absolute;
+  display: flex;
+  width: max-content;
+  height: 1.1em;
   left: 45px;
-  top: 128px;
-  font-size: 174px;
+  top: 133px;
+  font-size: 164px;
   line-height: 1.1;
   font-weight: 630;
-  letter-spacing: -0.07em;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px #082d5340;
 }
 .nf-digit {
-  display: inline-grid;
-  vertical-align: top;
-  overflow: hidden;
-  letter-spacing: 0;
-  margin-right: -0.018em;
+  display: grid;
+  place-items: center;
+  width: 1ch;
+  flex: none;
 }
-.nf-digit > span {
-  grid-area: 1 / 1;
+.nf-digit[data-letter] {
+  width: 0.72em;
 }
 .nf-plate-arrow {
   position: absolute;
@@ -258,6 +259,11 @@
     0 28px 65px #172b3d24,
     0 2px 8px #172b3d12;
   overflow: hidden;
+}
+.nf-course-detail {
+  position: absolute;
+  translate: 0 -50%;
+  transform-origin: left center;
 }
 .next-film .product-ui {
   --font-sans:
