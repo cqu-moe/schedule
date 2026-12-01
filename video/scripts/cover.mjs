@@ -87,6 +87,11 @@ try {
   assert.ok(poster, "MP4 must contain its cover");
   assert.equal(poster.width, main.width);
   assert.equal(poster.height, main.height);
+  assert.equal(
+    streamHash(temporary, "0:v:1"),
+    streamHash(cover, "0:v:0"),
+    "The embedded cover must match the exported last frame",
+  );
   for (const stream of ["0:v:0", "0:a:0"]) {
     assert.equal(
       streamHash(temporary, stream),

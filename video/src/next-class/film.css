@@ -1,0 +1,328 @@
+@font-face {
+  font-family: "Film Inter";
+  src: url("./fonts/inter-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+}
+@font-face {
+  font-family: "Film Han";
+  src: url("./fonts/noto-sc.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+}
+.next-film {
+  --ink: #172b3d;
+  --blue: #0b4d9f;
+  --paper: #f6f4ec;
+  --wall-light: #f4f1e7;
+  --orange: #ef663a;
+  --film-muted: #526475;
+  font-family:
+    "Film Inter", "Film Han", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  line-height: 1.2;
+  overflow: hidden;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+.next-film *,
+.next-film *::before,
+.next-film *::after {
+  box-sizing: border-box;
+}
+.next-film h1.nf-title,
+.next-film h2.nf-title {
+  font-family: inherit;
+  margin: 0;
+  font-weight: 720;
+  line-height: 1.14;
+  letter-spacing: -0.065em;
+}
+.nf-brand {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  font-size: 34px;
+  font-weight: 625;
+  letter-spacing: -1.6px;
+  white-space: nowrap;
+}
+.nf-brand img {
+  width: 53px;
+  height: 53px;
+}
+.nf-brand-large {
+  font-size: 112px;
+  letter-spacing: -5.6px;
+  gap: 23px;
+}
+.nf-brand-large img {
+  width: 136px;
+  height: 136px;
+}
+.nf-wall {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: #e8e5d8;
+  background-image:
+    linear-gradient(90deg, var(--wall-light) 8%, #f1efe4 43%, transparent 63%),
+    repeating-linear-gradient(
+      0deg,
+      transparent 0 266px,
+      #c9c8b8 267px,
+      #f5f3e9 270px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 497px,
+      #c5c5b6 498px,
+      #efeee3 502px
+    ),
+    linear-gradient(110deg, #f4f1e6, #dedfce);
+}
+.nf-window-light {
+  position: absolute;
+  inset: -16%;
+  transform: skewX(-29deg);
+  background: linear-gradient(
+    90deg,
+    transparent 44%,
+    #a4adb247 44.6%,
+    #a4adb232 49%,
+    transparent 49.7%,
+    transparent 68%,
+    #75879731 68.6%,
+    #8a96a138 74%,
+    transparent 74.8%
+  );
+  filter: blur(7px);
+}
+.nf-plate {
+  width: 760px;
+  height: 405px;
+  position: absolute;
+  transform-origin: 0 0;
+  color: #fff9e9;
+}
+.nf-plate-metal,
+.nf-plate-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 19px;
+  background: linear-gradient(
+    117deg,
+    #285f9e 0%,
+    #154f91 29%,
+    #114783 71%,
+    #0c3d73 100%
+  );
+}
+.nf-plate-face {
+  border: 3px solid #0e4585;
+  box-shadow:
+    inset 1px 2px 2px #a1bdd4,
+    inset -2px -3px 2px #092b50,
+    2px 7px 0 #193b58,
+    12px 24px 22px #2639483b,
+    24px 49px 58px #34463733;
+}
+.nf-plate-border {
+  position: absolute;
+  inset: 15px;
+  border: 1.8px solid #adc3d4aa;
+  border-radius: 9px;
+}
+.nf-rivet {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: linear-gradient(
+    135deg,
+    #edf4eb 10%,
+    #8b9ba3 43%,
+    #405363 51%,
+    #c2cece 61%,
+    #81939a
+  );
+  box-shadow: 1px 2px 2px #04264e;
+}
+.nf-rivet.nw {
+  left: 29px;
+  top: 29px;
+}
+.nf-rivet.ne {
+  right: 29px;
+  top: 29px;
+}
+.nf-rivet.sw {
+  left: 29px;
+  bottom: 29px;
+}
+.nf-rivet.se {
+  right: 29px;
+  bottom: 29px;
+}
+.nf-plate-heading {
+  position: absolute;
+  inset: 46px 58px auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 18px;
+  border-bottom: 2px solid #b6cadaab;
+  font-size: 37px;
+  letter-spacing: 0.08em;
+  font-weight: 570;
+}
+.nf-plate-heading span:last-child {
+  font-size: 18px;
+  font-weight: 530;
+  letter-spacing: 0.12em;
+}
+.nf-plate-number {
+  position: absolute;
+  display: flex;
+  width: max-content;
+  height: 1.1em;
+  left: 45px;
+  top: 133px;
+  font-size: 164px;
+  line-height: 1.1;
+  font-weight: 630;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px #082d5340;
+}
+.nf-digit {
+  display: grid;
+  place-items: center;
+  width: 1ch;
+  flex: none;
+}
+.nf-digit[data-letter] {
+  width: 0.72em;
+}
+.nf-digit-window {
+  width: 100%;
+  height: 0.78em;
+  overflow: hidden;
+}
+.nf-digit-strip {
+  display: grid;
+  height: 100%;
+  grid-auto-rows: 100%;
+}
+.nf-digit-strip > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.nf-plate-arrow {
+  position: absolute;
+  bottom: 84px;
+  right: 58px;
+  width: 94px;
+  height: 94px;
+  border: 2px solid #c1d0d6;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.nf-plate-arrow svg {
+  width: 57px;
+  height: 57px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 6;
+  stroke-linecap: square;
+}
+.nf-kicker {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  font-size: 28px;
+  font-weight: 570;
+  letter-spacing: 0.015em;
+}
+.nf-kicker::before {
+  content: "";
+  width: 40px;
+  height: 5px;
+  background: var(--orange);
+}
+.nf-note {
+  font-size: 29px;
+  line-height: 1.55;
+  font-weight: 470;
+  color: var(--film-muted);
+}
+.nf-floor {
+  position: absolute;
+  inset: auto 110px 65px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid #304e5c54;
+  padding-top: 18px;
+  color: #435563;
+  font-size: 22px;
+  letter-spacing: 0.03em;
+}
+.nf-sheet {
+  isolation: isolate;
+  background: white;
+  border-radius: 16px;
+  box-shadow:
+    0 28px 65px #172b3d24,
+    0 2px 8px #172b3d12;
+  overflow: hidden;
+}
+.nf-course-detail {
+  position: absolute;
+  translate: 0 -50%;
+  transform-origin: left center;
+}
+.next-film .product-ui {
+  --font-sans:
+    "Film Inter", "Film Han", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  font-family: var(--font-sans);
+}
+/* Keep sticky dates and elevated events below the calendar's sibling scrim. */
+.film-calendar .product-ui {
+  isolation: isolate;
+}
+.next-film .film-calendar .fc .fc-timegrid-slot {
+  height: 46px;
+}
+.next-film .film-calendar .cal-heading h1 {
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: -1px;
+  margin: 0 0 4px;
+}
+.next-film .film-calendar .cal-heading {
+  margin-bottom: 18px;
+}
+.next-film .film-calendar .cal-heading p {
+  font-size: 18px;
+}
+.next-film .film-calendar .fc-timegrid-event .fc-event-main {
+  padding: 3px 8px;
+}
+.next-film .film-calendar .fc-timegrid-event .fc-event-time,
+.next-film .film-calendar .fc-timegrid-event .fc-event-title,
+.next-film .film-calendar .cal-event-location {
+  font-size: 17px;
+  line-height: 1.2;
+}
+.next-film .film-calendar .fc-timegrid-event .fc-event-time {
+  margin-bottom: 2px;
+}
+.next-film .film-calendar .cal-event-location {
+  margin-top: 2px;
+}
+.next-film .film-calendar .fc-toolbar-title {
+  font-size: 23px;
+}

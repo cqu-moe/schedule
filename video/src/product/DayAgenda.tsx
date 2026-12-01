@@ -8,66 +8,18 @@ import {
   DialogTitle,
   DialogDescription,
 } from "../../../frontend/node_modules/@cqu-moe/ui/dist/index.js";
+import { lessons } from "./timetable";
 const weekdays = ["一", "二", "三", "四", "五"];
-const exampleEvents = [
-  {
-    name: "高等数学",
-    day: 0,
-    time: "08:30–10:10",
-    place: "第一教学楼 A102",
-    tone: "blue",
-  },
-  {
-    name: "大学英语",
-    day: 1,
-    time: "10:30–12:10",
-    place: "第二教学楼 B205",
-    tone: "apricot",
-  },
-  {
-    name: "半导体物理与器件基础",
-    day: 2,
-    time: "08:30–10:10",
-    place: "第一教学楼 A308",
-    tone: "blue",
-  },
-  {
-    name: "大学物理",
-    day: 3,
-    time: "10:30–12:10",
-    place: "第一教学楼 A204",
-    tone: "lilac",
-  },
-  {
-    name: "线性代数 · 期中考试",
-    day: 4,
-    time: "10:30–12:10",
-    place: "第二教学楼 B301",
-    tone: "apricot",
-  },
-  {
-    name: "电路原理",
-    day: 0,
-    time: "14:00–15:40",
-    place: "第三教学楼 C103",
-    tone: "lilac",
-  },
-  {
-    name: "大学物理实验",
-    day: 2,
-    time: "14:00–15:40",
-    place: "理科实验楼 402",
-    tone: "lilac",
-  },
-  {
-    name: "电路原理",
-    day: 3,
-    time: "14:00–15:40",
-    place: "第三教学楼 C103",
-    tone: "blue",
-  },
-];
 
+const exampleEvents = lessons.map(
+  ([name, weekday, start, end, place], index) => ({
+    name,
+    day: weekday - 1,
+    time: start + "–" + end,
+    place,
+    tone: ["blue", "apricot", "lilac"][index % 3],
+  }),
+);
 export function DayAgenda() {
   const [day, setDay] = useState(3);
   return (

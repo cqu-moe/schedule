@@ -74,4 +74,4 @@ jobs:
           pnpm run lint
           pnpm run check
           pnpm exec remotion render src/index.ts ScheduleIntro out/ci-calendar.mp4 --frames=135-383 --codec=h264 --crf=18 --pixel-format=yuv420p --image-format=png --concurrency=2
-          pnpm run check:video out/ci-calendar.mp4 249
+          pnpm run check:video out/ci-calendar.mp4 249 135
