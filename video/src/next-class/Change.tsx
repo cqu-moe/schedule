@@ -1,4 +1,4 @@
-import { AbsoluteFill, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Easing, useCurrentFrame } from "remotion";
 import { EmailUi, NotificationSetting, ProductUi } from "../product/ProductUi";
 import { Pointer } from "../Pointer";
 import { DoorPlate, Film, Wall, mix, progress } from "./Film";
@@ -16,7 +16,9 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
   const proof = progress(f, 119, 136);
   const focus = progress(f, 144, 172);
   const comparisonWidth = mix(letter.box.w, 925, focus);
-  const material = progress(f, 228, 253);
+  const withdraw = progress(f, 202, 218, Easing.inOut(Easing.sin));
+  const wall = progress(f, 210, 244, Easing.inOut(Easing.sin));
+  const formation = progress(f, 210, 253, Easing.linear);
   const field = leadIn ? progress(f, -23, 12) : 1;
   const captions = leadIn ? progress(f, -4, 16) : 1;
   const setting = { x: 113, y: 578 };
@@ -36,13 +38,13 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
               : undefined,
         }}
       >
-        <Wall style={{ opacity: material }} />
+        <Wall style={{ opacity: wall }} />
         <div
           style={{
             position: "absolute",
             left: 113,
             top: 94,
-            opacity: captions * (1 - material),
+            opacity: captions * (1 - withdraw),
           }}
           className="nf-kicker"
         >
@@ -97,7 +99,8 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
             top: 120,
             width: 846,
             height: 810,
-            opacity: 1 - material,
+            opacity: 1 - withdraw,
+            translate: `${32 * withdraw}px 0`,
           }}
         >
           <div
@@ -142,7 +145,8 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
                 left: 111,
                 top: 248,
                 fontSize: 77,
-                opacity: proof * (1 - material),
+                opacity: proof * (1 - withdraw),
+                translate: `0 ${-18 * withdraw}px`,
               }}
             >
               {f < 165 ? "原来的教室" : f < 187 ? "教室变更" : "这次换到"}
@@ -151,7 +155,7 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
               room={featuredCourse.exampleRoom}
               previous={featuredCourse.room}
               change={progress(f, 165, 191)}
-              material={material}
+              formation={formation}
               style={{ left: 110, top: 300, opacity: proof }}
             />
             <div
@@ -160,7 +164,8 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
                 position: "absolute",
                 left: 121,
                 top: 712,
-                opacity: proof * (1 - material),
+                opacity: proof * (1 - withdraw),
+                translate: `0 ${12 * withdraw}px`,
               }}
             >
               还是周一 {featuredCourse.start} 上课。
@@ -169,7 +174,7 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
         )}
         <div
           className="nf-floor"
-          style={{ opacity: captions * (1 - material) }}
+          style={{ opacity: captions * (1 - withdraw) }}
         >
           <span>{featuredCourse.name} · 地点调整</span>
           <span>11 月 9 日，星期一</span>

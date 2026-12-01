@@ -47,7 +47,7 @@ try {
   const frames = [
     0, 75, 105, 120, 160, 198, 225, 253, 266, 280, 291, 304, 315, 321, 375, 411,
     435, 450, 467, 480, 495, 507, 540, 600, 635, 660, 664, 669, 676, 686, 705,
-    749, 750, 780, 795, 810, 850, 899,
+    715, 725, 730, 736, 744, 749, 750, 780, 795, 810, 850, 899,
   ];
   for (const frame of frames) {
     await renderStill({
@@ -79,6 +79,14 @@ try {
   assert.ok(
     Math.abs(clearDate - dateLuma(266)) <= 2,
     "Closing details must restore it",
+  );
+  // Halfway over the D, its upright is still blue on paper above the metal
+  // and already light on blue below. The gap between digits supplies each background.
+  const upperContrast = patchLuma(725, 476, 480) - patchLuma(725, 172, 480);
+  const lowerContrast = patchLuma(725, 172, 560) - patchLuma(725, 476, 560);
+  assert.ok(
+    upperContrast > 100 && lowerContrast > 100,
+    "The sign must pick up the room number stroke by stroke",
   );
   const endPose = await readFile(`${output}/810.png`);
   assert.ok(
