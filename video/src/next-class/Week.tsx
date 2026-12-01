@@ -5,6 +5,7 @@ import { CalendarUi, EventDetail, ProductUi } from "../product/ProductUi";
 import { Pointer } from "../Pointer";
 import { Brand, DoorPlate, Film, Wall, mix, progress } from "./Film";
 import { useAnchor } from "./useAnchor";
+import { featuredCourse } from "../product/timetable";
 
 export function Week({
   canvas,
@@ -12,7 +13,7 @@ export function Week({
   canvas?: RefObject<HTMLDivElement | null>;
 }) {
   const f = useCurrentFrame();
-  const { ref, box } = useAnchor('[data-film-event="monday-circuits"]');
+  const { ref, box } = useAnchor('[data-film-event="featured-monday-course"]');
   const { box: dock } = useAnchor(
     "[data-subscription-icon]",
     canvas,
@@ -87,7 +88,7 @@ export function Week({
           }}
         >
           <h2 className="nf-title" style={{ fontSize: 75 }}>
-            这一周的课和考试
+            这一周的课
           </h2>
         </div>
         <div
@@ -103,7 +104,7 @@ export function Week({
           绑定统一认证账号后，同步个人课表
         </div>
         <div className="nf-floor" style={{ opacity: labels }}>
-          <span>重庆大学 · 演示课表</span>
+          <span>虎溪校园 · 示例课表</span>
           <span>11 月 9 日 — 11 月 15 日</span>
         </div>
       </AbsoluteFill>
@@ -199,7 +200,9 @@ export function Week({
               translate: -85 * reveal + "px 0",
             }}
           >
-            <div className="nf-kicker">周一 14:00 · 电路原理</div>
+            <div className="nf-kicker">
+              周一 {featuredCourse.start} · {featuredCourse.name}
+            </div>
             <h1 className="nf-title" style={{ fontSize: 135, marginTop: 33 }}>
               下一节课，
               <br />
@@ -207,14 +210,14 @@ export function Week({
             </h1>
           </div>
           <div className="nf-floor">
-            <span>重庆大学 · 演示课表</span>
+            <span>重庆大学 · 虎溪校园</span>
             <span>11 月 9 日，星期一</span>
           </div>
         </AbsoluteFill>
       )}
       {f < 130 && (
         <DoorPlate
-          room="C103"
+          room={featuredCourse.room}
           style={{
             left: mix(mix(908, 994, pull), target.x, land),
             top:

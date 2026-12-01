@@ -1,6 +1,7 @@
 import { useCurrentFrame } from "remotion";
 import { ArrowUpRight } from "../../../frontend/node_modules/lucide-react";
 import { Brand, DoorPlate, Film, Wall, mix, progress } from "./Film";
+import { featuredCourse } from "../product/timetable";
 
 export function Close() {
   const f = useCurrentFrame();
@@ -10,7 +11,7 @@ export function Close() {
     <Film>
       <Wall />
       <DoorPlate
-        room="C205"
+        room={featuredCourse.exampleRoom}
         style={{
           left: mix(110, 1010, carry),
           top: mix(300, 329, carry) - 74 * Math.sin(Math.PI * carry),

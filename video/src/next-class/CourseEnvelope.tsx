@@ -1,6 +1,7 @@
 import { Easing, interpolate, interpolateColors } from "remotion";
 import { Mail } from "../../../frontend/node_modules/lucide-react";
 import { mix, progress } from "./Film";
+import { building, featuredCourse } from "../product/timetable";
 
 // Frame zero is the notification beat. The same printed course title lives
 // first in the subscribed calendar and then on the face of the envelope.
@@ -53,13 +54,13 @@ export function CourseEnvelope({ frame }: { frame: number }) {
           className="nf-event-line"
           style={{ left: textLeft, top: titleTop - 40.8, opacity: 1 - sides }}
         >
-          14:00 – 15:40
+          {featuredCourse.start} – {featuredCourse.end}
         </div>
         <div
           className="nf-event-line"
           style={{ left: textLeft, top: titleTop + 57.6, opacity: 1 - pocket }}
         >
-          第三教学楼 C103
+          {building} {featuredCourse.room}
         </div>
       </div>
       <div className="nf-envelope-back" style={{ opacity: open }} />
@@ -115,7 +116,7 @@ export function CourseEnvelope({ frame }: { frame: number }) {
           color: interpolateColors(travel, [0, 1], ["#173c5d", "#315479"]),
         }}
       >
-        电路原理
+        {featuredCourse.name}
       </div>
       <div className="nf-mail-sender" style={{ opacity: mark }}>
         CQU Schedule · 课表变更通知

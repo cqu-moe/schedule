@@ -181,8 +181,8 @@
 .nf-plate-number {
   position: absolute;
   left: 45px;
-  top: 106px;
-  font-size: 216px;
+  top: 128px;
+  font-size: 174px;
   line-height: 1.1;
   font-weight: 630;
   letter-spacing: -0.07em;
@@ -265,7 +265,7 @@
   font-family: var(--font-sans);
 }
 .next-film .film-calendar .fc .fc-timegrid-slot {
-  height: 30px;
+  height: 46px;
 }
 .next-film .film-calendar .cal-heading h1 {
   font-size: 32px;
@@ -279,10 +279,20 @@
 .next-film .film-calendar .cal-heading p {
   font-size: 18px;
 }
+.next-film .film-calendar .fc-timegrid-event .fc-event-main {
+  padding: 3px 8px;
+}
 .next-film .film-calendar .fc-timegrid-event .fc-event-time,
 .next-film .film-calendar .fc-timegrid-event .fc-event-title,
 .next-film .film-calendar .cal-event-location {
   font-size: 17px;
+  line-height: 1.2;
+}
+.next-film .film-calendar .fc-timegrid-event .fc-event-time {
+  margin-bottom: 2px;
+}
+.next-film .film-calendar .cal-event-location {
+  margin-top: 2px;
 }
 .next-film .film-calendar .fc-toolbar-title {
   font-size: 23px;

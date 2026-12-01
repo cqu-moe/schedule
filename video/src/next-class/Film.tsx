@@ -8,6 +8,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import "./film.css";
+import { building } from "../product/timetable";
 
 const ease = Easing.bezier(0.32, 0, 0.12, 1);
 export function progress(frame: number, start: number, end: number) {
@@ -64,8 +65,8 @@ export function DoorPlate({
           <i key={corner} className={"nf-rivet " + corner} />
         ))}
         <div className="nf-plate-heading">
-          <span>第三教学楼</span>
-          <span>TEACHING BLDG. 03</span>
+          <span>{building}</span>
+          <span>虎溪校园 · D 区</span>
         </div>
         <div className="nf-plate-arrow" aria-hidden>
           <svg viewBox="0 0 80 80">
@@ -81,7 +82,10 @@ export function DoorPlate({
           const shift =
             char === previous[i]
               ? 1
-              : Math.min(1, Math.max(0, change * 1.25 - i / 12));
+              : Math.min(
+                  1,
+                  Math.max(0, change * (1 + (room.length - 1) / 12) - i / 12),
+                );
           return (
             <span key={i} className="nf-digit">
               {shift < 1 && (

@@ -37,6 +37,7 @@ import timeGridPlugin from "../../../frontend/node_modules/@fullcalendar/timegri
 import zhCnLocale from "../../../frontend/node_modules/@fullcalendar/core/locales/zh-cn";
 import type { EventMountArg } from "../../../frontend/node_modules/@fullcalendar/core";
 import { DayAgenda } from "./DayAgenda";
+import { building, featuredCourse, exampleExam, lessons } from "./timetable";
 import email from "./email.json";
 import "./styles.css";
 
@@ -239,30 +240,23 @@ const courseColors = [
   "var(--primary)",
   "var(--destructive)",
 ];
-const lessonRows = [
-  ["高等数学", 2, "08:30", "10:10", "第一教学楼 A102"],
-  ["电路原理", 2, "14:00", "15:40", "第三教学楼 C103"],
-  ["大学英语", 3, "10:30", "12:10", "第二教学楼 B205"],
-  ["数字逻辑设计", 3, "14:00", "15:40", "第一教学楼 A308"],
-  ["高等数学", 4, "08:30", "10:10", "第一教学楼 A102"],
-  ["大学物理实验", 4, "14:00", "15:40", "理科实验楼 402"],
-  ["大学物理", 5, "10:30", "12:10", "第一教学楼 A204"],
-  ["电路原理", 5, "14:00", "15:40", "第三教学楼 C103"],
-  ["线性代数 · 期中考试", 6, "10:30", "12:10", "第二教学楼 B301"],
-] as const;
-const names = [...new Set(lessonRows.map(([name]) => name))];
-function weekEvents(dayOffset: number) {
-  return lessonRows.map(([name, day, start, end, location]) => {
+const names = [...new Set(lessons.map(([name]) => name))];
+function weekEvents(monday: number, withExampleExam = false) {
+  const rows = withExampleExam ? [...lessons, exampleExam] : lessons;
+  return rows.map(([name, weekday, start, end, location]) => {
     const exam = name.includes("考试");
-    const date = "2026-11-" + String(day + dayOffset).padStart(2, "0");
+    const date = "2026-11-" + String(monday + weekday - 1).padStart(2, "0");
     return {
-      id: name === "电路原理" && day === 2 ? "monday-circuits" : undefined,
+      id:
+        name === featuredCourse.name && weekday === 1
+          ? "featured-monday-course"
+          : undefined,
       title: name,
       start: `${date}T${start}:00+08:00`,
       end: `${date}T${end}:00+08:00`,
       extendedProps: {
         location,
-        instructor: "示例教师",
+        instructor: "",
         type: exam ? "exam" : "course",
         color: exam
           ? "var(--destructive)"
@@ -271,8 +265,8 @@ function weekEvents(dayOffset: number) {
     };
   });
 }
-const events = weekEvents(0);
-const followingWeek = weekEvents(7);
+const events = weekEvents(2, true);
+const followingWeek = weekEvents(9);
 
 function handleEventMount({ el, event }: EventMountArg) {
   el.style.setProperty("--event-color", event.extendedProps.color);
@@ -325,7 +319,7 @@ export const CalendarUi = memo(function CalendarUi({
     >
       <header className="cal-heading">
         <h1>我的全部课表</h1>
-        <p>2026–2027 学年秋季学期 · 第 {nextWeek ? 10 : 9} 周</p>
+        <p>2026–2027 学年秋季学期{nextWeek ? " · 虎溪校园" : " · 第 9 周"}</p>
       </header>
       <div className="cal-calendar">
         <FullCalendar
@@ -337,7 +331,8 @@ export const CalendarUi = memo(function CalendarUi({
           timeZone="Asia/Chongqing"
           firstDay={1}
           slotMinTime="08:00:00"
-          slotMaxTime="22:00:00"
+          slotDuration={nextWeek ? "01:00:00" : "00:30:00"}
+          slotMaxTime={nextWeek ? "19:00:00" : "22:00:00"}
           slotLabelFormat={{
             hour: "2-digit",
             minute: "2-digit",
@@ -357,8 +352,8 @@ export const CalendarUi = memo(function CalendarUi({
           }}
           buttonText={{ today: "今天", day: "日", week: "周", month: "月" }}
           events={nextWeek ? followingWeek : events}
-          weekNumbers
-          weekNumberContent={() => (nextWeek ? "W10" : "W9")}
+          weekNumbers={!nextWeek}
+          weekNumberContent={() => "W9"}
           eventDidMount={handleEventMount}
           eventInteractive
           height="auto"
@@ -388,7 +383,7 @@ export function ExamCard() {
               <div className="fc-event-title fc-sticky">
                 线性代数 · 期中考试
               </div>
-              <div className="cal-event-location">第二教学楼 B301</div>
+              <div className="cal-event-location">{exampleExam[4]}</div>
             </div>
           </div>
         </div>
@@ -410,7 +405,7 @@ export function EventDetail({ course = false }: { course?: boolean }) {
       />
       <DialogHeader>
         <h2 className="text-lg leading-none font-semibold">
-          {course ? "电路原理" : "线性代数 · 期中考试"}
+          {course ? featuredCourse.name : exampleExam[0]}
         </h2>
         <p className="text-muted-foreground text-sm">
           这条日程的详细信息如下。
@@ -418,16 +413,18 @@ export function EventDetail({ course = false }: { course?: boolean }) {
       </DialogHeader>
       <div className="cal-detail">
         <p className="cal-detail-row">
-          <User />
-          示例教师
+          {course ? <CalendarDays /> : <User />}
+          {course ? "周一 · 第 3–4 节" : "示例教师"}
         </p>
         <p className="cal-detail-row">
           <MapPin />
-          {course ? "第三教学楼 C103" : "第二教学楼 B301"}
+          {building} {course ? featuredCourse.room : exampleExam[4]}
         </p>
         <p className="cal-detail-row">
           <Clock />
-          {course ? "11/09 14:00 - 15:40" : "11/06 10:30 - 12:10"}
+          {course
+            ? `11/09 ${featuredCourse.start} - ${featuredCourse.end}`
+            : "11/06 10:30 - 12:10"}
         </p>
         <span className={"cal-badge cal-badge-" + (course ? "course" : "exam")}>
           {course ? "课程" : "考试"}

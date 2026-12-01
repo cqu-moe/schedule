@@ -1,4 +1,5 @@
 import { EmailUi, NotificationSetting, ProductUi } from "./product/ProductUi";
+import { featuredCourse } from "./product/timetable";
 import {
   Interactive,
   interpolate,
@@ -147,7 +148,7 @@ export const MailScene = () => {
           translate: `0 ${interpolate(t, [6.1, 7.6], [24, 0], { ...clamp, easing: move })}px`,
         }}
       >
-        从 C103 到 C205，变化一目了然。
+        从 {featuredCourse.room} 到 {featuredCourse.exampleRoom}，变化一目了然。
       </Interactive.P>
     </Frame>
   );

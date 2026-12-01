@@ -4,6 +4,7 @@ import { Pointer } from "../Pointer";
 import { DoorPlate, Film, Wall, mix, progress } from "./Film";
 import { useAnchor } from "./useAnchor";
 import { CourseEnvelope } from "./CourseEnvelope";
+import { featuredCourse } from "../product/timetable";
 
 export function Change({ leadIn = 0 }: { leadIn?: number }) {
   const f = useCurrentFrame() - leadIn;
@@ -45,7 +46,7 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
           }}
           className="nf-kicker"
         >
-          {f < 120 ? "课表变更通知" : "11 月 9 日 · 电路原理"}
+          {f < 120 ? "课表变更通知" : `调课示例 · ${featuredCourse.name}`}
         </div>
         <div
           style={{
@@ -147,8 +148,8 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
               {f < 165 ? "原来的教室" : f < 187 ? "教室变更" : "这次换到"}
             </h2>
             <DoorPlate
-              room="C205"
-              previous="C103"
+              room={featuredCourse.exampleRoom}
+              previous={featuredCourse.room}
               change={progress(f, 165, 191)}
               material={material}
               style={{ left: 110, top: 300, opacity: proof }}
@@ -162,7 +163,7 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
                 opacity: proof * (1 - material),
               }}
             >
-              还是周一 14:00 上课。
+              还是周一 {featuredCourse.start} 上课。
             </div>
           </>
         )}
@@ -170,8 +171,8 @@ export function Change({ leadIn = 0 }: { leadIn?: number }) {
           className="nf-floor"
           style={{ opacity: captions * (1 - material) }}
         >
-          <span>电路原理 · 地点调整</span>
-          <span>示例邮件</span>
+          <span>{featuredCourse.name} · 地点调整</span>
+          <span>11 月 9 日，星期一</span>
         </div>
       </AbsoluteFill>
       <CourseEnvelope frame={leadIn ? f : Math.max(f, 12)} />
