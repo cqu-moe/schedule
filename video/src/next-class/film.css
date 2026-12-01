@@ -285,6 +285,10 @@
     "Film Inter", "Film Han", "PingFang SC", "Noto Sans CJK SC", sans-serif;
   font-family: var(--font-sans);
 }
+/* Keep sticky dates and elevated events below the calendar's sibling scrim. */
+.film-calendar .product-ui {
+  isolation: isolate;
+}
 .next-film .film-calendar .fc .fc-timegrid-slot {
   height: 46px;
 }

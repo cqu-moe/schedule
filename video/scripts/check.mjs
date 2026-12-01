@@ -1,5 +1,6 @@
 import { productUiConfig } from "../bundler-override.mjs";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir, writeFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import console from "node:console";
@@ -13,6 +14,21 @@ assert.deepEqual(
   "UI screenshots must not be bundled",
 );
 const output = resolve("out/check");
+function patchLuma(frame, x, y) {
+  const [luma] = execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    `${output}/${frame}.png`,
+    "-vf",
+    `crop=8:8:${x}:${y},scale=1:1:flags=area,format=gray`,
+    "-f",
+    "rawvideo",
+    "-",
+  ]);
+  return luma;
+}
+
 await mkdir(output, { recursive: true });
 const serveUrl = await bundle({
   entryPoint: resolve("src/index.ts"),
@@ -44,6 +60,26 @@ try {
       overwrite: true,
     });
   }
+  // Two blank patches in Sunday's column, beyond the detail card and its shadow.
+  const dateLuma = (frame) => patchLuma(frame, 1578, 398);
+  const clearDate = dateLuma(160);
+  const clearSlot = patchLuma(160, 1578, 645);
+  for (const frame of [198, 225, 253, 266]) {
+    const dateDrop = clearDate - dateLuma(frame);
+    const slotDrop = clearSlot - patchLuma(frame, 1578, 645);
+    assert.ok(
+      Math.abs(dateDrop - slotDrop) <= 2,
+      `The weekly date header and time grid must dim together at frame ${frame}`,
+    );
+  }
+  assert.ok(
+    clearDate - dateLuma(225) > 20,
+    "Opening details must dim the calendar",
+  );
+  assert.ok(
+    Math.abs(clearDate - dateLuma(266)) <= 2,
+    "Closing details must restore it",
+  );
   await writeFile(
     `${output}/result.json`,
     JSON.stringify(
