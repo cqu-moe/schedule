@@ -13,7 +13,11 @@ export function NextClass() {
   const canvas = useRef<HTMLDivElement>(null);
   return (
     <AbsoluteFill ref={canvas}>
-      <Audio src={staticFile("next-class.wav")} premountFor={fps} />
+      <Audio
+        name="B 版配乐与动作拟音"
+        src={staticFile("next-class.wav")}
+        premountFor={fps}
+      />
       <Sequence
         name="门牌与周课表"
         durationInFrames={321}

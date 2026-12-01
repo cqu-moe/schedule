@@ -6,7 +6,7 @@ import { featuredCourse } from "../product/timetable";
 export function Close() {
   const f = useCurrentFrame();
   const carry = progress(f, 9, 53);
-  const lock = progress(f, 43, 68);
+  const lock = progress(f, 37, 60);
   return (
     <Film>
       <Wall />
