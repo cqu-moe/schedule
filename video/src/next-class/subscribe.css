@@ -115,22 +115,6 @@
   font-weight: 630;
   color: #14365e;
 }
-.nf-client-event {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  background: #eaf1f8;
-  border-left: 7px solid #3070aa;
-  border-radius: 7px;
-  padding: 21px 29px;
-  font-size: 24px;
-  color: #456278;
-}
-.nf-client-event strong {
-  font-size: 38px;
-  color: #173c5d;
-}
 .nf-file-token {
   position: absolute;
   background: #ffdb88;

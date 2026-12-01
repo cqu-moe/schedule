@@ -1,5 +1,6 @@
 import { Audio } from "@remotion/media";
-import { Series, staticFile, useVideoConfig } from "remotion";
+import { useRef } from "react";
+import { AbsoluteFill, Sequence, staticFile, useVideoConfig } from "remotion";
 import { Week } from "./Week";
 import { Subscribe } from "./Subscribe";
 import { Change } from "./Change";
@@ -9,40 +10,44 @@ import "./mail.css";
 
 export function NextClass() {
   const { fps } = useVideoConfig();
+  const canvas = useRef<HTMLDivElement>(null);
   return (
-    <>
+    <AbsoluteFill ref={canvas}>
       <Audio src={staticFile("next-class.wav")} premountFor={fps} />
-      <Series>
-        <Series.Sequence
-          name="门牌落入周课表"
-          durationInFrames={300}
-          premountFor={fps}
-        >
-          <Week />
-        </Series.Sequence>
-        <Series.Sequence
-          name="将订阅带到日历"
-          offset={-12}
-          durationInFrames={207}
-          premountFor={fps}
-        >
-          <Subscribe leadIn={12} />
-        </Series.Sequence>
-        <Series.Sequence
-          name="邮件里的新教室"
-          durationInFrames={255}
-          premountFor={fps}
-        >
-          <Change />
-        </Series.Sequence>
-        <Series.Sequence
-          name="回到教室门前"
-          durationInFrames={150}
-          premountFor={fps}
-        >
-          <Close />
-        </Series.Sequence>
-      </Series>
-    </>
+      <Sequence
+        name="门牌与周课表"
+        durationInFrames={321}
+        style={{ zIndex: 2 }}
+        premountFor={fps}
+      >
+        <Week canvas={canvas} />
+      </Sequence>
+      <Sequence
+        name="周课表收入订阅卡"
+        from={255}
+        durationInFrames={255}
+        style={{ zIndex: 1 }}
+        premountFor={fps}
+      >
+        <Subscribe leadIn={45} toMail />
+      </Sequence>
+      <Sequence
+        name="日程折成通知信封"
+        from={435}
+        durationInFrames={315}
+        style={{ zIndex: 3 }}
+        premountFor={fps}
+      >
+        <Change leadIn={60} />
+      </Sequence>
+      <Sequence
+        name="回到教室门前"
+        from={750}
+        durationInFrames={150}
+        premountFor={fps}
+      >
+        <Close />
+      </Sequence>
+    </AbsoluteFill>
   );
 }

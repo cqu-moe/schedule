@@ -1,24 +1,32 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useDelayRender } from "remotion";
 
 export type Box = { x: number; y: number; w: number; h: number };
 
 // Read the genuine UI target in composition coordinates, including Studio's Fit scale.
-export function useAnchor(selector: string) {
+export function useAnchor(
+  selector: string,
+  within?: RefObject<HTMLDivElement | null>,
+  enabled = true,
+) {
   const ref = useRef<HTMLDivElement>(null);
+  const root = within ?? ref;
   const [box, setBox] = useState<Box>({ x: 0, y: 0, w: 0, h: 0 });
   const { delayRender, continueRender } = useDelayRender();
   useLayoutEffect(() => {
-    const container = ref.current;
-    if (!container) return;
+    if (!enabled) return;
     const handle = delayRender("Locate " + selector);
     let active = true;
     let request = 0;
     const measure = () => {
       if (!active) return;
-      const target = container.querySelector(selector)?.getBoundingClientRect();
-      const parent = container.getBoundingClientRect();
-      if (!target?.width || !parent.width) {
+      // A direct seek can mount a child before the parent canvas ref is set.
+      const container = root.current;
+      const target = container
+        ?.querySelector(selector)
+        ?.getBoundingClientRect();
+      const parent = container?.getBoundingClientRect();
+      if (!container || !target?.width || !parent?.width) {
         request = requestAnimationFrame(measure);
         return;
       }
@@ -42,6 +50,6 @@ export function useAnchor(selector: string) {
       cancelAnimationFrame(request);
       continueRender(handle);
     };
-  }, [selector, delayRender, continueRender]);
+  }, [selector, root, enabled, delayRender, continueRender]);
   return { ref, box };
 }

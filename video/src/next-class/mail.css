@@ -3,12 +3,46 @@
 }
 .nf-envelope {
   position: absolute;
-  left: 24px;
-  top: 160px;
-  width: 790px;
-  height: 465px;
   transform-origin: 50% 65%;
-  filter: drop-shadow(11px 29px 18px #1d395630);
+}
+.nf-mail-stock,
+.nf-side-fold {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.nf-event-edge {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #3070aa;
+}
+.nf-event-line {
+  position: absolute;
+  font-size: 24px;
+  color: #456278;
+}
+.nf-side-left {
+  background: linear-gradient(38deg, #a8c5d6, #e3edf1);
+}
+.nf-side-right {
+  background: linear-gradient(145deg, #dce8ee, #a5c2d4);
+}
+.nf-printed-course,
+.nf-mail-sender {
+  position: absolute;
+  z-index: 3;
+  white-space: nowrap;
+}
+.nf-printed-course {
+  font-weight: 700;
+  line-height: 1.2;
+}
+.nf-mail-sender {
+  left: 94px;
+  bottom: 46px;
+  color: #315479;
+  font-size: 24px;
 }
 .nf-envelope-back,
 .nf-envelope-front,
@@ -40,23 +74,8 @@
 .nf-address {
   position: absolute;
   left: 46px;
-  bottom: 46px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
+  bottom: 65px;
   color: #315479;
-}
-.nf-address strong,
-.nf-address span {
-  display: block;
-}
-.nf-address strong {
-  font-size: 34px;
-  letter-spacing: -0.045em;
-}
-.nf-address span {
-  font-size: 24px;
-  margin-top: 6px;
 }
 .nf-postage {
   position: absolute;
