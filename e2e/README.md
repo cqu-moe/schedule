@@ -4,7 +4,7 @@
 
 ## 运行
 
-需要 Node 22、Git、Docker、pnpm，以及用于固定历史 Auth 提交的 npm，以及可安装固定依赖的网络。测试浏览器始终在后台无窗口运行，每次使用独立状态；不读用户登录信息、不配置系统钥匙串。
+需要 Node 22、Git、Docker、OpenSSL、pnpm 及安装固定依赖的网络。Auth 根目录和前端均按各自的 pnpm 锁文件安装。测试浏览器始终在后台无窗口运行，每次使用独立状态；不读用户登录信息、不配置系统钥匙串。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -25,7 +25,7 @@ Linux 还需 `node node_modules/playwright-core/cli.js install-deps chromium`。
 | 无学校绑定 | 真实登录后展示绑定提示，D1 错误为 CQU_BINDING_REQUIRED，不能留下成功同步时间，重载仍失败 | 缺绑定被空数据或旧状态伪装成成功 |
 | 无同步权益 | 页面显示未开通，建立默认订阅返回 skipped，数据库无成功订阅，重载保持 | UI 或后台绕过真实权益 |
 
-每条旅程在每个视口都有新的 Auth/DB/学校容器运行环境；账号注册、邮件验证和学校绑定经过实际接口。只种管理员批准的第一方 OAuth 客户端和合成用户权益等输入。第一方 `skipConsent` 与 subsystem 是生产协议要求，缺少批准标记时真实 introspection 不披露应用权益；测试不改认证策略。
+登录先填写邮箱并点击「继续」，再提交密码。每条旅程在每个视口都有新的 Auth/DB/学校容器运行环境；账号注册、邮件验证和学校绑定经过实际接口。只种管理员批准的第一方 OAuth 客户端和合成用户权益等输入。第一方 `skipConsent` 与 subsystem 是生产协议要求，缺少批准标记时真实 introspection 不披露应用权益；测试不改认证策略。
 
 既有单元/真实 D1 测试继续保护算法和局部竞态；这里验证它们无法覆盖的生产构建、跨服务协议、队列和实际浏览器组合。没有用于测试的生产开关或返回成功的内部 mock。
 
@@ -33,15 +33,17 @@ Linux 还需 `node node_modules/playwright-core/cli.js install-deps chromium`。
 
 - 固定 `e2e@0.21.0` / `@e2e-dev/web@0.15.0`，使用 tester-army/e2e 的测试发现、操作、断言及报告。配置与测试被框架不同 module graph 加载，engine handle 通过同一 worker 的 `globalThis` 共享，公开 `surfaceOf` 才能取得当前上下文。
 - 0.15 的 Browser 明确不跟随 `target=_blank`。实跑中点击后主 tab 仍在 dashboard，所以仅新日历窗口通过公开 `surfaceOf(engine).context()` 操作实际 Playwright Page。保留真实点击/新窗口和独立截图，不改页面链接，也不替换整套框架。
-- 固定 Auth 的 Miniflare 4.20260521.0 为多资产根使用相同 `Assets:storage` 服务名，导致 Schedule 首页误拿到 Auth 的构建。第二个原生 Miniflare 实例只承载 Schedule 生产静态资产，经 ASSETS binding 桥接；业务 Worker、Auth、数据库和队列仍在同一主实例。启动时逐字节校验实际 HTML，防止串线变成假通过。
-- 浏览器与 Worker 默认拒绝未登记外联，WebSocket 同样拒绝。唯一浏览器外部脚本替身是 Cloudflare beacon 的精确 URL，返回无操作合成脚本。学校协议和投递由固定 Auth fixture 加本仓课程/考试输入组成，真实生产解析器负责生成日历。
+- 固定 Auth 的 Miniflare 4.20260521.0 为多资产根使用相同 `Assets:storage` 服务名，导致 Schedule 首页误拿到 Auth 的构建。第二个原生 Miniflare 实例只承载 Schedule 生产静态资产，经 ASSETS binding 桥接；业务 Worker、Auth、数据库和队列仍在同一主实例。启动时逐字节校验实际 HTML，防止串线变成假通过。传输修补由 Auth 安装脚本执行，Schedule 只校验版本和文件摘要，直接使用 Auth 原生学校运行时和产物扫描器。
+- 浏览器与 Worker 默认拒绝未登记外联，WebSocket 同样拒绝。Cloudflare beacon 只匹配精确 URL。Turnstile 仅匹配官方脚本的源和路径，复用固定 Auth 的合成脚本和本地校验，浏览器不访问外站。学校协议和投递由固定 Auth fixture 加本仓课程/考试输入组成，真实生产解析器负责生成日历。
 - 测试保留生产限流。每条旅程独占运行环境；另一个匿名读取者使用独立的合成 Cloudflare 客户端 IP，不抬高配额。
+
+OAuth Web 客户端要求 HTTPS 回调。Chromium、Firefox 和 WebKit 都使用现有临时本机证书代理，保留 Secure Cookie。固定 Web SPI 0.15.0 缺少 TLS 上下文选项，测试子进程通过 `tls-context-loader.mjs` 核对浏览器、HTTPS 回环源、包版本、`surface.js` 摘要和唯一创建位置，仅在内存中为测试上下文增加 `ignoreHTTPSErrors: true`。同时使用 `NODE_EXTRA_CA_CERTS` 让独立 Node 读回信任本轮证书。测试不更改系统信任、钥匙串或已安装依赖。
 
 ## 证据与失败门禁
 
 每次默认写 `.e2e/run-<时间>/`：每个视口的 `discovery.json` 和 `run.json`，以及每个真实发现 ID 对应的 `report.json`、trace、日志、日历截图与 `runtime.json`。记录来源提交、dirty 状态及源文件指纹。完整发现、选中和执行集合逐项核对，零用例、跳过、中断或清理错误均非零退出；禁止把过去的通过计入本次。
 
-每条运行在 finally 中关闭 Auth/容器/Workflow、Schedule 资产服务和只读观察端口，实际 TCP 检查三个本地监听器已关闭；固定Auth同时按本轮native DO ID检查业务容器及独立egress proxy已删除（proxyObjectsRemoved），不只按业务镜像查询；清理错误与业务失败同时保留。校验产物前移除合成登录秘密、OAuth 令牌/授权码/nonce 和公共日历 token，不上传 profile 或数据库。
+每条运行在 finally 中关闭 Auth/容器/Workflow、Schedule 资产服务和只读观察端口，实际 TCP 检查原有三个本地监听器及 HTTPS 代理均已关闭；固定Auth同时按本轮native DO ID检查业务容器及独立egress proxy已删除（proxyObjectsRemoved），不只按业务镜像查询；清理错误与业务失败同时保留。校验产物前移除合成登录秘密、OAuth 令牌/授权码/nonce 和公共日历 token，不上传 profile 或数据库。
 
 `test:e2e:harness` 实跑五个控制：零选择、错误 Auth pin、故意错误的最终 ICS 内容、故意错误的编辑后 CSV 内容、真实资源关闭后注入清理失败。分别检查指定失败原因；清理失败即使业务通过也必须失败。
 
@@ -52,7 +54,9 @@ CI 保留前端门禁；后端类型与现有测试、生产构建和全部旅�
 
 ## 外部来源、目录与课程缓存（SCHEDULE-02）
 
-新增16条旅程，与原3条共19条，每个视口独立运行：
+模拟学校不预置旧访问令牌。个人课表工作台提供 `$u.request.get`，排课页提供组件 `getRequest`。学期、院系和考试补充请求必须带对应页面的测试标记，手写 Authorization 会被拒绝。课程目录批量响应包含 5 MiB 无关数据，验证采集在跨越浏览器调试连接前已经精简字段。上线验收另查实际目录批次已完成、当前学期一致、发布指针已切换及四种条目和院系均非空。
+
+新增16条旅程，与原3条共19条，每个视口独立运行。
 
 - 教室、实验室、教师、行政班与课程/教学班，从真实页面选择、持久化到原生队列消费和公共ICS，再重开页面读回。行政班保留多课程；课程与个人同步权益分开。
 - 来源总开关、外部权益、学校绑定分别拒绝；另一已绑定用户不能复用选择凭据，但其自己的选择可实际创建。学校403和不合法响应有可见错误；目录miss仅请求一次学校，显式重试能恢复。
@@ -87,7 +91,7 @@ SCHEDULE_WEBKIT_TLS_VIEWPORT=desktop node e2e/webkit-tls.mjs
 SCHEDULE_WEBKIT_TLS_VIEWPORT=mobile node e2e/webkit-tls.mjs
 ```
 
-第一条要求实际 stock 引擎因本地测试证书拒绝且完整清理；后两条使用临时 Playwright WebKit context 验证学校拒绝、显式重试恢复及空订阅读回。每次使用新的 `SCHEDULE_WEBKIT_TLS_OUTPUT=.e2e/<本轮目录>` 保留证据。脚本会检查并安装匹配的 WebKit 二进制；证书仅在该 context 接受，结束后删除。它只覆盖这一条旅程，不能替代全部31条或完整发布门禁。默认 Chromium 入口保持不变，启动、业务或清理失败仍非零。
+第一条要求实际 stock 引擎因本地测试证书拒绝且完整清理；后两条使用临时 Playwright WebKit context 验证学校拒绝、显式重试恢复及空订阅读回。每次使用新的 `SCHEDULE_WEBKIT_TLS_OUTPUT=.e2e/<本轮目录>` 保留证据。脚本会检查并安装匹配的 WebKit 二进制；证书仅在该 context 接受，结束后删除。它只覆盖这一条旅程，不能替代全部31条或完整发布门禁。启动、业务或清理失败仍非零。
 
 ## 完整 Firefox / WebKit 发布前矩阵
 
@@ -100,9 +104,8 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.e2e/browsers" SCHEDULE_RELEASE_OUTPUT=.e2e/relea
 
 入口串行运行原31条 tester-army/e2e 用例，Firefox/WebKit × desktop/mobile，共124个实际attempt；没有复制旅程、弱化断言或开启重试。每引擎分别实跑原有错误课程内容断言、零选择及真实资源停止后的cleanup拒绝控制。第二轮必须使用新的独占输出目录；代码存在或第一轮通过均不代表两轮发布验收完成。
 
-Firefox沿用HTTP；WebKit通过原临时loopback证书代理保留产品Secure Cookie。固定Web SPI 0.15.0缺少TLS context选项且CDP provider不支持WebKit，因此只在WebKit测试子进程中加载`tls-context-loader.mjs`：校验安装包版本、`surface.js`完整SHA-256及唯一context创建位置，在内存增加`ignoreHTTPSErrors:true`。安装的依赖文件、用例和断言不变。`NODE_EXTRA_CA_CERTS`仅给该子进程信任本次临时证书，支持原旅程中的独立Node HTTP读回；不更改系统信任或钥匙串。CLI及实际worker均记录适配hash；默认Chromium HTTP没有这些选项。
 
-每个FF/WK子进程使用私有HOME/TMPDIR，观察实际headless引擎路径、临时profile、浏览器退出和profile删除。HOME/profile与临时证书位于独立`.e2e/private-browser-*`、`private-tls-*`，不进入可发布组；清理失败时保留私有材料和原错误。WebKit另核对真实HTTPS回调携带Secure登录Cookie、证书/监听器清理；唯一不登录的旧教师目录终止用例仍执行原平台断言及真实浏览器beforeEach，不制造OAuth callback要求。
+每个FF/WK子进程使用私有HOME/TMPDIR，观察实际headless引擎路径、临时profile、浏览器退出和profile删除。HOME/profile与临时证书位于独立`.e2e/private-browser-*`、`private-tls-*`，不进入可发布组；清理失败时保留私有材料和原错误。两个引擎均核对真实HTTPS回调携带Secure登录Cookie、证书/监听器清理；唯一不登录的旧教师目录终止用例仍执行原平台断言及真实浏览器beforeEach，不制造OAuth callback要求。
 
 本入口整合已审178c686的private→verified publish：原生report/log先在owner私有stage脱敏、完整扫描、验证所有文件hash，才发布整组；拒绝时只发布安全失败投影。release外层没有runtime秘密登记表，故其原始child stdout/stderr仅写独立mode0700 `private-release-*`中的0600日志，不转发控制台、不上传、不冒称已扫描。公开异常只含固定安全message/phase/hash，原始异常和并存失败留私有journal；启动/最终源码核验失败同样非零。`node e2e/release-safety-check.mjs`独立检查外层真实child stdout/stderr与异常泄漏边界；属于离线harness控制，不是浏览器业务证据。
 

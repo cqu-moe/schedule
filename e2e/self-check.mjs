@@ -43,7 +43,8 @@ for (const [name, grep, message] of [
 await rejected('cleanup', ['--grep', '^no-sync:'], { SCHEDULE_E2E_FAIL_CLEANUP: '1' }, report => {
   assert.equal(report.groups[0].summary.passed, 1);
   assert.equal(report.groups[0].cleanup, 'failed');
-  assert.ok(report.groups[0].resources.listenersClosed.length === 3);
+  assert.equal(report.groups[0].resources.listenersClosed.length, 4);
+  assert.equal(report.groups[0].resources.tls.certificateMaterialRemoved, true);
   assert.match(JSON.stringify(report.groups[0].errors), /Injected cleanup failure/);
 });
 console.log(`Five negative controls passed; evidence ${root}`);

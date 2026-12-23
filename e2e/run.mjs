@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
-import { startSchedule } from './runtime.mjs';
 import { startScheduleForBrowser } from './release-runtime.mjs';
 import { browserCustody } from './browser-custody.mjs';
 import { createHash } from 'node:crypto';
@@ -128,7 +127,7 @@ for (const variant of variants) {
       let runtime, published;
       let phase = 'startup';
       try {
-        runtime = await (browser === 'webkit' ? startScheduleForBrowser : startSchedule)({ authDirectory: process.env.SCHEDULE_AUTH_DIRECTORY || resolve(root, '.e2e/deps/auth'),
+        runtime = await startScheduleForBrowser({ authDirectory: process.env.SCHEDULE_AUTH_DIRECTORY || resolve(root, '.e2e/deps/auth'),
           authCommit: process.env.SCHEDULE_AUTH_COMMIT || dependency.commit,
           external: pair.tags.includes('external'),
           directory: pair.tags.includes('directory'),
@@ -143,6 +142,7 @@ for (const variant of variants) {
         phase = 'child';
         const result = await cli(['run', '--grep', `^${escapePattern(pair.title)}$`], { ...env,
           SCHEDULE_E2E_OUTPUT: directory, SCHEDULE_E2E_URL: runtime.origin,
+          SCHEDULE_AUTH_DIRECTORY: process.env.SCHEDULE_AUTH_DIRECTORY || resolve(root, '.e2e/deps/auth'),
           SCHEDULE_AUTH_URL: runtime.authOrigin, SCHEDULE_E2E_CONTROL: runtime.controlOrigin,
           SCHEDULE_SCHOOL_CONTROL: runtime.schoolOrigin,
           ...runtime.browserEnvironment,

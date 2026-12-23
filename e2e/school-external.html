@@ -15,9 +15,8 @@
       return response.json();
     };
     document.querySelector('#directory').__vue__ = {sessionId,getSearchList(){},
-      async getRequest(path,base){const r=await fetch(base+path);return {status:r.status,data:await r.json()};},
+      async getRequest(path,base){const r=await fetch(base+path,{headers:{'X-School-Client':'timetable'}});return {status:r.status,data:await r.json()};},
       async postJsonRequest(path,body,base){const r=await fetch(base+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};}};
-    localStorage.setItem('cqu_edu_ACCESS_TOKEN',JSON.stringify('synthetic-school-token'));
     function options(items, select) {
       document.querySelectorAll('.ant-select-dropdown').forEach(e=>e.remove());
       const list=document.createElement('div');list.className='ant-select-dropdown';list.setAttribute('role','listbox');

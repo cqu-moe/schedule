@@ -191,8 +191,10 @@ async function runSupplementalJourney(runtime, proxy) {
         ownerResponses.push({ path: url.pathname, status: response.status() });
       }
     });
+    const { TURNSTILE_SCRIPT_URL, fulfillTurnstileFixture } = await import('../.e2e/deps/auth/e2e/turnstile.mjs');
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
+      if (url.origin + url.pathname === TURNSTILE_SCRIPT_URL) return await fulfillTurnstileFixture(route);
       if (url.href === 'https://static.cloudflareinsights.com/beacon.min.js') {
         await route.fulfill({ status: 200, contentType: 'application/javascript', body: '/* synthetic analytics vendor */' });
         return;
@@ -212,6 +214,7 @@ async function runSupplementalJourney(runtime, proxy) {
     await step('open login and submit synthetic owner', async () => {
       await page.goto(`${proxy.origin}/api/v2/auth/login?returnTo=%2Fadd`, { waitUntil: 'commit' });
       await page.getByLabel('邮箱', { exact: true }).fill(ownerEmail);
+      await page.getByRole('button', { name: '继续', exact: true }).click();
       await page.locator('#password').fill(ownerPassword);
       await page.getByRole('button', { name: '登录', exact: true }).click();
       await page.waitForURL(/\/add/);

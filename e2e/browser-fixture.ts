@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { beforeEach, afterEach, type Browser } from '@e2e-dev/web';
 import { expect, credentials, type App, type Screen } from 'e2e';
 import { browserContext } from '../e2e.config';
@@ -18,14 +20,18 @@ beforeEach(async ({ app, browser }) => {
   externalRequests.length = 0;
   pendingRoutes.clear();
   const allowed = [process.env.SCHEDULE_E2E_URL!, process.env.SCHEDULE_AUTH_URL!];
+  const turnstile = pathToFileURL(resolve(process.env.SCHEDULE_AUTH_DIRECTORY || '.e2e/deps/auth', 'e2e/turnstile.mjs'));
+  const { TURNSTILE_SCRIPT_URL, fulfillTurnstileFixture } = await import(turnstile.href);
   await browser.route('**/*', async route => {
     const url = new URL(route.request.url);
     const vendor = url.href === 'https://static.cloudflareinsights.com/beacon.min.js';
+    const challenge = url.origin + url.pathname === TURNSTILE_SCRIPT_URL;
     pendingRoutes.set(route, { started: Date.now(),
       origin: url.origin === allowed[0] ? 'schedule' : url.origin === allowed[1] ? 'auth' : 'other',
       path: diagnosticPaths.has(url.pathname) ? url.pathname : 'other',
-      decision: vendor ? 'fulfill' : allowed.includes(url.origin) ? 'continue' : 'abort' });
+      decision: vendor || challenge ? 'fulfill' : allowed.includes(url.origin) ? 'continue' : 'abort' });
     try {
+      if (challenge) return await fulfillTurnstileFixture(route);
       if (vendor) {
         await route.fulfill({ status: 200, contentType: 'application/javascript', body: '/* synthetic analytics vendor */' });
         return;
@@ -59,10 +65,15 @@ afterEach(async () => {
 
 }
 
+export async function selectEmail(screen: Screen, email: string) {
+  await screen.getByLabel('邮箱', { exact: true }).fill(email);
+  await screen.getByRole('button', '继续', { exact: true }).click();
+}
+
 export async function login({ app, browser, screen }: {app: App; browser: Browser; screen: Screen}, name = 'owner') {
   const account = credentials.user(name);
   await app.open('/api/v2/auth/login?returnTo=%2Fadd');
-  await screen.getByLabel('邮箱', { exact: true }).fill(account.username);
+  await selectEmail(screen, account.username);
   await browser.locator('#password').fill(account.password);
   await screen.getByRole('button', '登录', { exact: true }).click();
   await expect(browser).toHaveURL(/\/add/);

@@ -1,7 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { browserContext } from '../e2e.config';
-import { installNetworkGuard } from './browser-fixture';
+import { installNetworkGuard, selectEmail } from './browser-fixture';
 
 installNetworkGuard();
 
@@ -16,7 +16,7 @@ test('login, create personal views, consume the real queue, read calendar conten
   const account = credentials.user('owner');
   await app.open('/');
   await screen.getByRole('link', '开始使用', { exact: true }).click();
-  await screen.getByLabel('邮箱', { exact: true }).fill(account.username);
+  await selectEmail(screen, account.username);
   await browser.locator('#password').fill('deliberately-wrong-password');
   await screen.getByRole('button', '登录', { exact: true }).click();
   await expect(browser.locator('#login-error')).toBeVisible();
@@ -113,7 +113,7 @@ test('login, create personal views, consume the real queue, read calendar conten
   await browser.goto(`${process.env.SCHEDULE_AUTH_URL}/settings`);
   await screen.getByRole('button', '退出登录', { exact: true }).click();
   await app.open('/api/v2/auth/login?returnTo=%2Fdashboard');
-  await screen.getByLabel('邮箱', { exact: true }).fill(credentials.user('other').username);
+  await selectEmail(screen, credentials.user('other').username);
   await browser.locator('#password').fill(credentials.user('other').password);
   await screen.getByRole('button', '登录', { exact: true }).click();
   await expect(browser).toHaveURL(/\/dashboard/);
@@ -131,7 +131,7 @@ for (const accountName of ['unbound', 'no-sync']) {
     { tags: [`account:${accountName}`] }, async ({ app, browser, screen }) => {
     const account = credentials.user(accountName);
     await app.open('/api/v2/auth/login?returnTo=%2Fdashboard');
-    await screen.getByLabel('邮箱', { exact: true }).fill(account.username);
+    await selectEmail(screen, account.username);
     await browser.locator('#password').fill(account.password);
     await screen.getByRole('button', '登录', { exact: true }).click();
     await expect(browser).toHaveURL(/\/dashboard/);

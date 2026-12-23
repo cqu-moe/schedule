@@ -138,22 +138,20 @@ try {
           const custody = JSON.parse(await readFile(join(directory, 'browser-custody.json'), 'utf8'));
           assert.deepEqual(custody.errors, []);
           for (const key of ['headless', 'engineBinary', 'browserExited', 'profileRemoved', 'privateHomeRemoved']) assert.equal(custody[key], true);
-          if (browser === 'webkit') {
-            const tls = group.diagnostics.tls;
-            assert.ok(tls.observations.some(item => item.path === '/api/v2/config' && item.status === 200));
-            // This original platform-only case has a real browser beforeEach,
-            // but its body intentionally never logs in. All other owners do.
-            const platformOnly = group.test === 'legacy teacher harvesting and expired directory runs terminate without school bulk calls';
-            const callback = tls.observations.find(item => item.path === '/callback' && item.status === 302);
-            if (platformOnly) assert.equal(callback, undefined);
-            else {
-              assert.ok(callback?.requestCookieNames.includes('__Host-schedule_login'), 'Real HTTPS callback did not return the Secure login cookie');
-              assert.ok(tls.observations.some(item => item.setCookies.some(cookie => cookie.name === '__Host-schedule_login' && cookie.secure && cookie.httpOnly)));
-            }
-            for (const key of ['listenerClosed', 'certificateMaterialRemoved', 'privateMaterialRootRemoved']) assert.equal(group.resources.tls[key], true);
-            const names = await readdir(directory);
-            assert.ok(names.filter(name => /^tls-context-\d+\.json$/.test(name)).length >= 2, 'Both CLI and actual worker must load the bounded TLS adapter');
+          const tls = group.diagnostics.tls;
+          assert.ok(tls.observations.some(item => item.path === '/api/v2/config' && item.status === 200));
+          // This original platform-only case has a real browser beforeEach,
+          // but its body intentionally never logs in. All other owners do.
+          const platformOnly = group.test === 'legacy teacher harvesting and expired directory runs terminate without school bulk calls';
+          const callback = tls.observations.find(item => item.path === '/callback' && item.status === 302);
+          if (platformOnly) assert.equal(callback, undefined);
+          else {
+            assert.ok(callback?.requestCookieNames.includes('__Host-schedule_login'), 'Real HTTPS callback did not return the Secure login cookie');
+            assert.ok(tls.observations.some(item => item.setCookies.some(cookie => cookie.name === '__Host-schedule_login' && cookie.secure && cookie.httpOnly)));
           }
+          for (const key of ['listenerClosed', 'certificateMaterialRemoved', 'privateMaterialRootRemoved']) assert.equal(group.resources.tls[key], true);
+          const names = await readdir(directory);
+          assert.ok(names.filter(name => /^tls-context-\d+\.json$/.test(name)).length >= 2, 'Both CLI and actual worker must load the bounded TLS adapter');
         }
       }
     }
