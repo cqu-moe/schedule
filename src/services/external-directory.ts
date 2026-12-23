@@ -4,17 +4,22 @@ import type { ExternalSearchArgs, ExternalSearchResult, ExternalDepartment } fro
 import { DIRECTORY_CATALOGS, parseDirectoryResult, type DirectoryItem, type DirectoryRecipe } from "./external-directory-contract";
 
 const WEEK = 7 * 24 * 60 * 60_000;
-const LEASE = 2 * 60_000;
+const DIRECTORY_RPC_MS = 90_000;
+// The weekly full course download shares its deadline with page startup and
+// both term checks. Keep the final D1 publish outside that RPC's time budget.
+const COURSE_CATALOG_RPC_MS = 180_000;
+const PUBLISH_MARGIN_MS = 30_000;
 const MAX_RUN_AGE = 5 * 24 * 60 * 60_000;
 // Teaching-class harvesting is deferred to #152; the weekly run publishes only
 // the department plus the four interactive core catalogs.
 const CORE_DIRECTORY_CATALOGS = DIRECTORY_CATALOGS.filter(sourceType => sourceType !== "teaching_class");
+const COURSE_CATALOG_PHASE = CORE_DIRECTORY_CATALOGS.indexOf("course_catalog");
 const CATALOG_PHASE = CORE_DIRECTORY_CATALOGS.length;
 const sourceOwner = (env: Env) => env.EXTERNAL_DIRECTORY_USER_ID?.trim() ?? "";
 interface Run {
   id: string; owner_id: string; status: string; phase: number;
   session_id: string | null; session_name: string | null; departments_json: string | null;
-  started_at: number; next_attempt_at: number; failure_count: number;
+  started_at: number; next_attempt_at: number; failure_count: number; lease_until: number;
 }
 const jitter = () => 60 + Math.floor(Math.random() * 61);
 const fence = "EXISTS (SELECT 1 FROM external_directory_runs r JOIN external_directory_state s ON s.active_run_id=r.id WHERE r.id=? AND r.lease_token=? AND r.status='running' AND r.lease_until>?)";
@@ -102,10 +107,12 @@ export async function processExternalDirectory(env: Env, message: Message<Schedu
   const { runId, userId } = message.body;
   if (!runId || !sourceOwner(env) || userId !== sourceOwner(env) || !env.AUTH.cquExternalDirectory) { message.ack(); return; }
   const now = Date.now(), lease = crypto.randomUUID();
-  const run = await env.DB.prepare(`UPDATE external_directory_runs SET lease_token=?,lease_until=?,dispatch_until=0
+  const run = await env.DB.prepare(`UPDATE external_directory_runs SET lease_token=?,
+    lease_until=? + CASE WHEN phase=? THEN ? ELSE ? END,dispatch_until=0
     WHERE id=? AND owner_id=? AND status='running' AND next_attempt_at<=? AND lease_until<=?
       AND EXISTS (SELECT 1 FROM external_directory_state WHERE active_run_id=?) RETURNING *`)
-    .bind(lease, now + LEASE, runId, userId, now, now, runId).first<Run>();
+    .bind(lease, now + PUBLISH_MARGIN_MS, COURSE_CATALOG_PHASE, COURSE_CATALOG_RPC_MS, DIRECTORY_RPC_MS,
+      runId, userId, now, now, runId).first<Run>();
   if (!run) { message.ack(); return; }
   try {
     if (now - run.started_at > MAX_RUN_AGE) { await failRun(env, run, lease, "RUN_EXPIRED"); message.ack(); return; }
@@ -123,7 +130,7 @@ export async function processExternalDirectory(env: Env, message: Message<Schedu
     if (foregroundInBatch || busy) { await deferRun(env, run, lease, 120 + jitter()); message.ack(); return; }
     const recipe: DirectoryRecipe = { kind: "catalog", sourceType: CORE_DIRECTORY_CATALOGS[run.phase], ...(run.session_id ? { expectedSessionId: run.session_id } : {}) };
     const raw = await env.AUTH.cquExternalDirectory({ ...recipe, userId, clientId: env.CALENDAR_CLIENT_ID,
-      clientSecret: env.CALENDAR_CLIENT_SECRET, deadlineAt: now + 90_000 });
+      clientSecret: env.CALENDAR_CLIENT_SECRET, deadlineAt: run.lease_until - PUBLISH_MARGIN_MS });
     if ("error" in raw) {
       const fatal = ["CURRENT_SESSION_CHANGED", "FORBIDDEN", "NO_CQU_BINDING", "CQU_SESSION_INACTIVE", "TGT_EXPIRED", "SESSION_INACTIVE"].includes(raw.error);
       if (fatal) await failRun(env, run, lease, raw.error);
