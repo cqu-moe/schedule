@@ -131,8 +131,16 @@ afterEach(async () => {
 describe("weekly shared directory generation", () => {
   it("collects five core catalogs, publishes atomically, and never requests classes or teachers", async () => {
     const recipes: DirectoryRecipe[] = []
+    const budgets: number[] = []
+    const leases: number[] = []
     const directory = vi.fn(async (args: DirectoryArgs): Promise<DirectoryResult | { error: string }> => {
       recipes.push(args)
+      budgets.push(Number(args.deadlineAt) - Date.now())
+      leases.push(Number((await run(runId))?.lease_until) - Date.now())
+      if (args.sourceType === "course_catalog") {
+        // Slow browser work must still leave the publisher its own lease.
+        vi.setSystemTime(Date.now() + 145_000)
+      }
       if (args.sourceType === "department") {
         return { contractVersion: 1, kind: "catalog", sourceType: args.sourceType, session: TERM, departments: [{ id: "dept-a", name: "计算机学院" }] }
       }
@@ -156,6 +164,8 @@ describe("weekly shared directory generation", () => {
     }
 
     expect(recipes).toHaveLength(5)
+    expect(budgets).toEqual([90_000, 90_000, 90_000, 90_000, 180_000])
+    expect(leases).toEqual(budgets.map(ms => ms + 30_000))
     expect(recipes.map(recipe => recipe.kind === "catalog" ? recipe.sourceType : recipe.kind)).toEqual([
       "department", "room", "laboratory", "admin_class", "course_catalog",
     ])

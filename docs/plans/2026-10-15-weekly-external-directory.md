@@ -12,6 +12,7 @@
 
 - Auth 新增固定类型的 `cquExternalDirectory` RPC，沿用 `cquExternalSearch` 的客户端授权范围，并继续检查 calendar/external 权益、绑定与撤销状态。Schedule 不接触 Cookie、学校凭据或任意 URL 代理。
 - 单轮同步只串行取得院系、教室、实验室、行政班和课程五类目录。学校请求之间随机等待 0.75～1.25 秒，阶段之间随机等待 60～120 秒；没有并发扫学校接口，也不把所有请求留在一次浏览器调用中。
+- 仅最后一步批量课程目录给 Auth 180 秒，其他四步仍为 90 秒。领取任务时按数据库中的阶段同时确定租约，额外留 30 秒供 D1 校验和发布。Auth 另从 RPC 剩余时间中预留 20 秒清理。等待较慢的课程下载时，重复消息不能提前接管该阶段。
 - 五类目录全部成功后，同一 D1 batch 将 run 置为 complete、切换 `catalog_run_id`、清除 active run，并按 run 开始时间加一周设置下次调度。任何核心阶段失败都保留上一版目录。
 - 遗留的 phase 5+ 队列消息会在调用 Auth 前以 `TEACHER_CRAWL_CANCELLED` 终止，不会请求教学班种子或教师接口。
 - 源账号正在前台查学校或有近期排队/执行中的课表刷新时，目录批次延后。已经发出的短批次不能强制中断；Auth 原有会话互斥仍是最后保护。
@@ -41,5 +42,6 @@
 - 配置 `EXTERNAL_DIRECTORY_USER_ID` 为已明确同意共享的 Auth 用户 ID；不配置时同步及共享读取关闭。身份配置不写入 Git。
 - 先发布 Auth 固定采集契约，再发布 Schedule 的 D1 迁移、调度与查询。Schedule 使用已有 Git Connector，不在推送后重复手工部署。
 - 通过 D1 的 `external_directory_state.catalog_run_id`、`external_directory_runs` 和各类行数核验：五阶段 complete 才代表本轮目录发布完成。
+- 核对首轮是否无重试时，跟踪各阶段的 `failure_count`、`last_error` 和 Auth 的目录审计结果。每个阶段成功都会清零失败计数。课程阶段可在 Auth 的 `st_mint` 审计中查看 `catalogMs`，用相邻完成时间之差定位慢步骤。
 - 本地验证必须覆盖真实 D1 的失败保留、租约、重复投递、课程 ID/学期隔离、查询门禁和自动回源；Auth 另需容器解析、固定路径、节奏和会话撤销检查。生产仍需少量真实批次及前台业务验收。
 - 回退先移除采集身份配置，停止新任务；保留 D1 表便于恢复。迁移只新增表，不改写已有订阅或课表。
