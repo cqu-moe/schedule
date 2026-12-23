@@ -163,11 +163,12 @@ export async function executePersonalSync(
   subscription: Subscription,
   runId: string,
   deadlineAt: number,
+  probe = false,
 ): Promise<{ committed: boolean; data: PersonalScheduleData }> {
   if (subscription.sourceType !== "personal") {
     throw new Error("PERSONAL_SYNC_REQUIRES_CANONICAL_SUBSCRIPTION");
   }
-  const { ctx, data } = await fetchPersonalHarvest(env, subscription.userId, { deadlineAt });
+  const { ctx, data } = await fetchPersonalHarvest(env, subscription.userId, { deadlineAt, ...(probe ? { bypassCache: true } : {}) });
   const ics = preGenerateIcs(data, subscription.sourceId);
   const committed = await applySyncResult(
     drizzle(env.DB),

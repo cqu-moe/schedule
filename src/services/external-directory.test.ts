@@ -4,6 +4,7 @@ import type { ScheduleSyncMessage } from "../types/queues"
 import type { Env } from "../types"
 import type { DirectoryArgs, DirectoryRecipe, DirectoryResult } from "./external-directory-contract"
 import type { ExternalSearchResult } from "./external-search-contract"
+import { reportHarvestSignal } from "../lib/harvest-signal"
 import { searchExternal } from "./external-search"
 import {
   cacheDirectoryCourse,
@@ -13,8 +14,12 @@ import {
   scheduleExternalDirectory,
 } from "./external-directory"
 
+vi.mock("../lib/harvest-signal", () => ({ reportHarvestSignal: vi.fn() }))
+
 const OWNER = "directory-owner"
 const WEEK = 7 * 24 * 60 * 60_000
+const HOUR = 60 * 60_000
+const MAX_RUN_AGE = 5 * 24 * HOUR
 const NOW = Date.parse("2026-10-12T02:00:00.000Z")
 const TERM = { id: "term-26", name: "2026秋" }
 
@@ -120,6 +125,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(NOW), toFake: ["Date"] })
+  vi.mocked(reportHarvestSignal).mockClear()
   return resetDirectory()
 })
 
@@ -341,7 +347,8 @@ describe("weekly shared directory generation", () => {
     expect(send.mock.calls[2][1]).toMatchObject({ delaySeconds: expect.any(Number) })
     expect(send.mock.calls[2][1].delaySeconds).toBeGreaterThanOrEqual(120)
     expect(await run("paused-run")).toMatchObject({ status: "running", phase: 0, lease_token: null })
-    expect(await state()).toMatchObject({ active_run_id: "paused-run" })
+    expect(await state()).toMatchObject({ active_run_id: "paused-run", failure_count: 0 })
+    expect(reportHarvestSignal).not.toHaveBeenCalled()
   })
 
   it("starts a paced weekly run only at the stable due time and honors the owner opt-in", async () => {
@@ -414,6 +421,271 @@ describe("weekly shared directory generation", () => {
     expect(await state()).toMatchObject({ catalog_run_id: "catalog-run", published_run_id: "teacher-run" })
     expect(await lookupDirectory(testEnv, "reader", { sourceType: "admin_class", keyword: "班级" })).toMatchObject({ items: [{ id: "admin" }] })
     expect(await lookupDirectory(testEnv, "reader", { sourceType: "instructor", keyword: "教师" })).toBeNull()
+  })
+})
+
+describe("directory harvest backoff", () => {
+  it("allows four failed RPCs in 24 hours, caps retries at 24 hours, and ignores duplicate cron deliveries", async () => {
+    await insertCatalog("published-run")
+    await env.DB.prepare(`INSERT INTO external_directory_items (run_id,kind,id,name)
+      VALUES ('published-run','room','stable-room','已发布教室')`).run()
+    const directory = vi.fn(async () => ({ error: "BROWSER_DEADLINE" }))
+    const { env: testEnv, send } = harness(directory)
+    await insertActive("backoff-run", {
+      phase: 1,
+      session_id: TERM.id,
+      session_name: TERM.name,
+      departments_json: "[]",
+    })
+
+    for (const [index, hours] of [2, 4, 8, 24].entries()) {
+      if (index) vi.setSystemTime(Number((await run("backoff-run"))!.next_attempt_at))
+      await processExternalDirectory(testEnv, message("backoff-run"))
+      expect(directory).toHaveBeenCalledTimes(index + 1)
+      expect(await state()).toMatchObject({
+        active_run_id: "backoff-run",
+        catalog_run_id: "published-run",
+        failure_count: index + 1,
+      })
+      expect(await run("backoff-run")).toMatchObject({
+        status: "running",
+        phase: 1,
+        failure_count: index + 1,
+        last_error: "SCHOOL_UNAVAILABLE",
+        lease_token: null,
+      })
+      const delay = Number((await run("backoff-run"))!.next_attempt_at) - Date.now()
+      expect(delay).toBeGreaterThanOrEqual(hours * HOUR + 60_000)
+      expect(delay).toBeLessThanOrEqual(hours * HOUR + 120_000)
+
+      await Promise.all([
+        processExternalDirectory(testEnv, message("backoff-run")),
+        processExternalDirectory(testEnv, message("backoff-run")),
+      ])
+      await scheduleExternalDirectory(testEnv)
+      expect(directory).toHaveBeenCalledTimes(index + 1)
+      expect(send).toHaveBeenCalledTimes(Math.min(index + 1, 3))
+      expect(await lookupDirectory(testEnv, "reader", { sourceType: "room", keyword: "已发布" }))
+        .toMatchObject({ items: [{ id: "stable-room" }] })
+    }
+
+    vi.setSystemTime(NOW + 24 * HOUR)
+    await processExternalDirectory(testEnv, message("backoff-run"))
+    await scheduleExternalDirectory(testEnv)
+    expect(directory).toHaveBeenCalledTimes(4)
+    expect(send).toHaveBeenCalledTimes(3)
+
+    vi.setSystemTime(Number((await run("backoff-run"))!.next_attempt_at))
+    await processExternalDirectory(testEnv, message("backoff-run"))
+    expect(directory).toHaveBeenCalledTimes(5)
+    expect(await state()).toMatchObject({ failure_count: 5, catalog_run_id: "published-run" })
+    expect(Number((await run("backoff-run"))!.next_attempt_at) - Date.now())
+      .toBeGreaterThanOrEqual(24 * HOUR + 60_000)
+    expect(vi.mocked(reportHarvestSignal).mock.calls.map(call => call.slice(1)))
+      .toEqual([["directory", "paused", undefined]])
+  })
+
+  it("defers an overrun even when the lease expired before the RPC returned", async () => {
+    const directory = vi.fn<DirectoryRpc>(async () => {
+      vi.setSystemTime(Date.now() + 121_000)
+      return { error: "BROWSER_DEADLINE" }
+    })
+    const { env: testEnv } = harness(directory)
+    await insertActive("late-run")
+    await processExternalDirectory(testEnv, message("late-run"))
+    await processExternalDirectory(testEnv, message("late-run"))
+    expect(directory).toHaveBeenCalledOnce()
+    expect(await run("late-run")).toMatchObject({ phase: 0, failure_count: 1, lease_token: null })
+    expect(Number((await run("late-run"))!.next_attempt_at)).toBeGreaterThan(Date.now() + 2 * HOUR)
+    expect(reportHarvestSignal).toHaveBeenCalledOnce()
+  })
+
+  it("reports recovery only after all five catalogs publish successfully", async () => {
+    const directory = vi.fn<DirectoryRpc>(async args => {
+      if (directory.mock.calls.length === 1) return { error: "BROWSER_DEADLINE" }
+      if (args.sourceType === "department") {
+        return {
+          contractVersion: 1,
+          kind: "catalog",
+          sourceType: args.sourceType,
+          session: TERM,
+          departments: [{ id: "dept", name: "学院" }],
+        }
+      }
+      return {
+        contractVersion: 1,
+        kind: "catalog",
+        sourceType: args.sourceType,
+        session: TERM,
+        items: [item(`${args.sourceType}-1`, `${args.sourceType}目录`)],
+      }
+    })
+    const { env: testEnv } = harness(directory)
+    const lifecycle = {} as ExecutionContext
+    await insertActive("probe-run")
+
+    await processExternalDirectory(testEnv, message("probe-run"), false, lifecycle)
+    vi.setSystemTime(Number((await run("probe-run"))!.next_attempt_at))
+    await processExternalDirectory(testEnv, message("probe-run"), false, lifecycle)
+    expect(await state()).toMatchObject({ failure_count: 1, active_run_id: "probe-run" })
+    expect(await run("probe-run")).toMatchObject({ phase: 1, failure_count: 0, last_error: null })
+    expect(directory).toHaveBeenCalledTimes(2)
+    expect(reportHarvestSignal).toHaveBeenCalledOnce()
+
+    for (let phase = 2; phase <= 5; phase += 1) {
+      vi.setSystemTime(Number((await run("probe-run"))!.next_attempt_at))
+      await processExternalDirectory(testEnv, message("probe-run"), false, lifecycle)
+      expect(await run("probe-run")).toMatchObject({ phase, status: phase === 5 ? "complete" : "running" })
+    }
+    expect(directory).toHaveBeenCalledTimes(6)
+    expect(await state()).toMatchObject({ failure_count: 0, active_run_id: null, catalog_run_id: "probe-run" })
+    expect(vi.mocked(reportHarvestSignal).mock.calls.map(call => call.slice(1))).toEqual([
+      ["directory", "paused", lifecycle],
+      ["directory", "recovered", lifecycle],
+    ])
+  })
+
+  it("does not recount or re-alert on expiry and preserves the future retry across a rebuilt run", async () => {
+    await insertCatalog("published-run")
+    const directory = vi.fn(async () => ({ error: "BROWSER_DEADLINE" }))
+    const { env: testEnv, send } = harness(directory)
+    await insertActive("expiring-run")
+
+    await processExternalDirectory(testEnv, message("expiring-run"))
+    const retryAt = Number((await run("expiring-run"))!.next_attempt_at)
+    expect(retryAt).toBeGreaterThan(NOW + 2 * HOUR)
+    await env.DB.prepare("UPDATE external_directory_runs SET started_at=? WHERE id='expiring-run'")
+      .bind(NOW - MAX_RUN_AGE - 1).run()
+
+    await scheduleExternalDirectory(testEnv)
+    expect(await run("expiring-run")).toMatchObject({
+      status: "failed",
+      last_error: "SCHOOL_UNAVAILABLE",
+      failure_count: 1,
+    })
+    expect(await state()).toMatchObject({
+      active_run_id: null,
+      failure_count: 1,
+      catalog_run_id: "published-run",
+      next_due_at: retryAt,
+    })
+    expect(reportHarvestSignal).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledOnce()
+
+    vi.setSystemTime(NOW + HOUR)
+    await scheduleExternalDirectory(testEnv)
+    expect(await state()).toMatchObject({ active_run_id: null, next_due_at: retryAt })
+    expect(send).toHaveBeenCalledOnce()
+
+    vi.setSystemTime(retryAt)
+    await scheduleExternalDirectory(testEnv)
+    const rebuiltId = String((await state())!.active_run_id)
+    expect(rebuiltId).not.toBe("expiring-run")
+    expect(send).toHaveBeenCalledTimes(2)
+    vi.setSystemTime(Number((await run(rebuiltId))!.next_attempt_at))
+    await processExternalDirectory(testEnv, message(rebuiltId))
+    expect(directory).toHaveBeenCalledTimes(2)
+    expect(await state()).toMatchObject({ active_run_id: rebuiltId, failure_count: 2 })
+    expect(Number((await run(rebuiltId))!.next_attempt_at) - Date.now())
+      .toBeGreaterThanOrEqual(4 * HOUR + 60_000)
+    expect(reportHarvestSignal).toHaveBeenCalledOnce()
+  })
+
+  it("treats an expired lease-free run as maintenance when no failure was recorded", async () => {
+    const directory = vi.fn<DirectoryRpc>()
+    const { env: testEnv } = harness(directory)
+    await insertActive("expired-run", { started_at: NOW - MAX_RUN_AGE - 1 })
+
+    await processExternalDirectory(testEnv, message("expired-run"))
+
+    expect(directory).not.toHaveBeenCalled()
+    expect(await run("expired-run")).toMatchObject({ status: "failed", last_error: "RUN_EXPIRED", failure_count: 0 })
+    expect(await state()).toMatchObject({ active_run_id: null, failure_count: 0, next_due_at: NOW + 15 * 60_000 })
+    expect(reportHarvestSignal).not.toHaveBeenCalled()
+  })
+
+  it("enqueues a 24-hour retry only after it enters the Queue delay limit", async () => {
+    await env.DB.prepare("UPDATE external_directory_state SET failure_count=3").run()
+    await insertActive("long-run", { failure_count: 3, last_error: "SCHOOL_UNAVAILABLE" })
+    const directory = vi.fn(async () => ({ error: "BROWSER_DEADLINE" }))
+    const { env: testEnv, send } = harness(directory)
+
+    await processExternalDirectory(testEnv, message("long-run"))
+    const retryAt = Number((await run("long-run"))!.next_attempt_at)
+    const dispatchAt = retryAt - 12 * HOUR
+    expect(await run("long-run")).toMatchObject({ dispatch_until: 0, lease_token: null })
+    expect(send).not.toHaveBeenCalled()
+
+    vi.setSystemTime(dispatchAt - 1)
+    await scheduleExternalDirectory(testEnv)
+    expect(send).not.toHaveBeenCalled()
+    vi.setSystemTime(dispatchAt)
+    await scheduleExternalDirectory(testEnv)
+    expect(send).toHaveBeenCalledOnce()
+    expect(send.mock.calls[0][0]).toMatchObject({ runId: "long-run" })
+    expect(send.mock.calls[0][1].delaySeconds).toBe(12 * 60 * 60)
+    expect(await run("long-run")).toMatchObject({ dispatch_until: retryAt + 15 * 60_000 })
+
+    await processExternalDirectory(testEnv, message("long-run"))
+    expect(directory).toHaveBeenCalledOnce()
+    vi.setSystemTime(retryAt)
+    await processExternalDirectory(testEnv, message("long-run"))
+    expect(directory).toHaveBeenCalledTimes(2)
+    expect(await state()).toMatchObject({ failure_count: 5 })
+    expect(await run("long-run")).toMatchObject({ dispatch_until: 0 })
+    expect(send).toHaveBeenCalledOnce()
+    expect(reportHarvestSignal).not.toHaveBeenCalled()
+  })
+
+  it("keeps Auth browser-capacity replies out of the hourly outage streak", async () => {
+    const directory = vi.fn<DirectoryRpc>().mockResolvedValueOnce({ error: "BROWSER_BUSY" })
+    const { env: testEnv, send } = harness(directory)
+    await insertActive("capacity-run")
+
+    await processExternalDirectory(testEnv, message("capacity-run"))
+
+    expect(directory).toHaveBeenCalledOnce()
+    expect(await run("capacity-run")).toMatchObject({
+      failure_count: 1,
+      last_error: "SCHOOL_UNAVAILABLE",
+      lease_token: null,
+    })
+    expect(Number((await run("capacity-run"))!.next_attempt_at) - Date.now()).toBeGreaterThanOrEqual(180_000)
+    expect(Number((await run("capacity-run"))!.next_attempt_at) - Date.now()).toBeLessThanOrEqual(240_000)
+    expect(await state()).toMatchObject({ failure_count: 0 })
+    expect(send).toHaveBeenCalledOnce()
+    expect(reportHarvestSignal).not.toHaveBeenCalled()
+  })
+
+  it("keeps recovery pending after an early successful probe following terminal failure", async () => {
+    await insertCatalog("published-run")
+    const directory = vi.fn<DirectoryRpc>()
+      .mockResolvedValueOnce({ error: "SESSION_INACTIVE" })
+      .mockResolvedValueOnce({
+        contractVersion: 1,
+        kind: "catalog",
+        sourceType: "department",
+        session: TERM,
+        departments: [{ id: "dept", name: "学院" }],
+      })
+    const { env: testEnv } = harness(directory)
+    await insertActive("fatal-run")
+
+    await processExternalDirectory(testEnv, message("fatal-run"))
+    await processExternalDirectory(testEnv, message("fatal-run"))
+    expect(directory).toHaveBeenCalledOnce()
+    expect(await run("fatal-run")).toMatchObject({ status: "failed", last_error: "SESSION_INACTIVE" })
+    expect(await state()).toMatchObject({ failure_count: 1, next_due_at: NOW + 2 * HOUR, catalog_run_id: "published-run" })
+    expect(reportHarvestSignal).toHaveBeenCalledOnce()
+
+    vi.setSystemTime(NOW + 2 * HOUR)
+    await scheduleExternalDirectory(testEnv)
+    const probeId = String((await state())!.active_run_id)
+    vi.setSystemTime(Number((await run(probeId))!.next_attempt_at))
+    await processExternalDirectory(testEnv, message(probeId))
+    expect(directory).toHaveBeenCalledTimes(2)
+    expect(await state()).toMatchObject({ failure_count: 1, active_run_id: probeId, catalog_run_id: "published-run" })
+    expect(vi.mocked(reportHarvestSignal).mock.calls.map(call => call.slice(2))).toEqual([["paused", undefined]])
   })
 })
 

@@ -72,6 +72,11 @@ export const subscriptions = sqliteTable(
     syncErrorMessage: text("sync_error_message"),
     sessionRecoveryAttempts: integer("session_recovery_attempts").notNull().default(0),
 
+    syncAttempts: integer("sync_attempts").notNull().default(0),
+    syncRetryAt: integer("sync_retry_at").notNull().default(0),
+    harvestFailures: integer("harvest_failures").notNull().default(0),
+    harvestRetryAt: integer("harvest_retry_at").notNull().default(0),
+
     /** Last accepted manual refresh. Personal trio rows share the same value. */
     manualRefreshAt: text("manual_refresh_at"),
 

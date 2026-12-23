@@ -547,6 +547,7 @@ describe("processScheduleSyncBatch — organic harvest personal path", () => {
     await processScheduleSyncBatch(first.batch, {
       ...testEnv(), PERSONAL_SUBSCRIPTION_MODE: "enabled",
     });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
     const second = makeBatch([body], 2);
     await processScheduleSyncBatch(second.batch, {
       ...testEnv(), PERSONAL_SUBSCRIPTION_MODE: "enabled",
@@ -577,6 +578,7 @@ describe("processScheduleSyncBatch — organic harvest personal path", () => {
     await processScheduleSyncBatch(first.batch, {
       ...testEnv(), PERSONAL_SUBSCRIPTION_MODE: "enabled",
     });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
     const second = makeBatch([body], 13);
     await processScheduleSyncBatch(second.batch, {
       ...testEnv(), PERSONAL_SUBSCRIPTION_MODE: "enabled",
@@ -621,6 +623,7 @@ describe("processScheduleSyncBatch — organic harvest personal path", () => {
     await processScheduleSyncBatch(first.batch, {
       ...testEnv(), PERSONAL_SUBSCRIPTION_MODE: "enabled",
     });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
     const second = makeBatch([body], 2);
     await processScheduleSyncBatch(second.batch, {
       ...testEnv(), PERSONAL_SUBSCRIPTION_MODE: "enabled",
@@ -791,6 +794,7 @@ describe("processScheduleSyncBatch — capacity wait (BROWSER_BUSY)", () => {
     expect(delaySeconds).toBeLessThanOrEqual(90);
     expect(first.messages[0].ack).not.toHaveBeenCalled();
 
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + delaySeconds * 1000);
     const second = makeBatch(
       [{ subscriptionId: run.sid, userId: "user-1", runId: run.runId }],
       45,

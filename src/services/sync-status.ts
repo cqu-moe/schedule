@@ -1,7 +1,7 @@
 import { ACTIVE_SYNC_RUN_WINDOW_MS, MANUAL_REFRESH_COOLDOWN_MS } from "../../shared/sync";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, lt, lte, sql } from "drizzle-orm";
 import type { drizzle } from "drizzle-orm/d1";
-import { subscriptions } from "../db/schema";
+import { subscriptions, type Subscription } from "../db/schema";
 import type { SyncTrigger } from "../../shared/sync";
 import { HarvestError } from "./cqu-harvest";
 
@@ -17,12 +17,23 @@ export type SyncClaim =
   | { kind: "active"; runId: string; requestedAt: string }
   | { kind: "cooldown"; manualRefreshAt: string };
 
+// Cron may race a newer manual run or the completion of a previously queued
+// run. Only replace the exact snapshot the producer checked for eligibility.
+type CronSnapshot = Pick<Subscription, "sourceType" | "syncRunId" | "syncStatus" | "lastSyncedAt">;
+
+export function claimSubscriptionRun(
+  database: D1Database, subscriptionId: string, trigger: "manual", now: string,
+): Promise<SyncClaim>;
+export function claimSubscriptionRun(
+  database: D1Database, subscriptionId: string, trigger: "cron", now: string, expected?: CronSnapshot,
+): Promise<SyncClaim | { kind: "deferred" }>;
 export async function claimSubscriptionRun(
   database: D1Database,
   subscriptionId: string,
   trigger: SyncTrigger,
   now: string,
-): Promise<SyncClaim> {
+  expected?: CronSnapshot,
+): Promise<SyncClaim | { kind: "deferred" }> {
   const nowMs = Date.parse(now);
   const activeCutoff = new Date(nowMs - ACTIVE_SYNC_RUN_WINDOW_MS).toISOString();
   const cooldownCutoff = new Date(nowMs - MANUAL_REFRESH_COOLDOWN_MS).toISOString();
@@ -32,8 +43,11 @@ export async function claimSubscriptionRun(
     manual_refresh_at=CASE WHEN ?='manual' THEN ? ELSE manual_refresh_at END,
     sync_run_id=?,sync_trigger=?,sync_status='queued',sync_requested_at=?,
     sync_started_at=NULL,sync_finished_at=NULL,sync_error_code=NULL,
-    sync_error_message=NULL,session_recovery_attempts=0,updated_at=?
-    WHERE id=? AND source_type='personal'
+    sync_error_message=NULL,session_recovery_attempts=0,sync_attempts=0,sync_retry_at=0,updated_at=?
+    WHERE id=? AND source_type=?
+      AND (?=0 OR (sync_run_id IS ? AND sync_status=? AND last_synced_at IS ?))
+      AND (?<>'cron' OR (harvest_retry_at<=? AND NOT EXISTS
+        (SELECT 1 FROM personal_harvest_pause WHERE next_probe_at>?)))
       AND (? != 'manual' OR manual_refresh_at IS NULL OR manual_refresh_at<=?)
       AND (sync_status NOT IN ('queued','running') OR sync_requested_at IS NULL
            OR sync_requested_at<=?)`)
@@ -45,6 +59,12 @@ export async function claimSubscriptionRun(
       now,
       now,
       subscriptionId,
+      expected?.sourceType ?? "personal",
+      Number(!!expected),
+      expected?.syncRunId ?? null,
+      expected?.syncStatus ?? null,
+      expected?.lastSyncedAt ?? null,
+      trigger, nowMs, nowMs,
       trigger,
       cooldownCutoff,
       activeCutoff,
@@ -53,6 +73,8 @@ export async function claimSubscriptionRun(
   if ((result.meta.changes ?? 0) === 1) {
     return { kind: "accepted", runId, requestedAt: now };
   }
+
+  if (expected) return { kind: "deferred" };
 
   const current = await database.prepare(`SELECT sync_status,sync_run_id,sync_requested_at,
     manual_refresh_at FROM subscriptions WHERE id=? AND source_type='personal'`)
@@ -79,16 +101,8 @@ export async function claimSubscriptionRun(
       requestedAt: current.sync_requested_at,
     };
   }
+  if (trigger === "cron") return { kind: "deferred" };
   throw new Error("PERSONAL_SYNC_CLAIM_FAILED");
-}
-
-export async function queueSyncRun(
-  db: Db,
-  subscriptionId: string,
-  trigger: SyncTrigger,
-  runId = crypto.randomUUID(),
-): Promise<string> {
-  return queueSyncRuns(db, [subscriptionId], trigger, runId);
 }
 
 /** Queue one logical sync run for one or more subscription rows. */
@@ -96,11 +110,12 @@ export async function queueSyncRuns(
   db: Db,
   subscriptionIds: string[],
   trigger: SyncTrigger,
-  runId = crypto.randomUUID(),
-): Promise<string> {
-  if (subscriptionIds.length === 0) return runId;
+  runId: string,
+  legacySnapshot?: Pick<Subscription, "syncRunId" | "syncStatus">,
+): Promise<boolean> {
+  if (subscriptionIds.length === 0) return false;
   const now = new Date().toISOString();
-  await db.update(subscriptions).set({
+  const result = await db.update(subscriptions).set({
     syncStatus: "queued",
     syncRunId: runId,
     syncTrigger: trigger,
@@ -110,9 +125,15 @@ export async function queueSyncRuns(
     syncErrorCode: null,
     syncErrorMessage: null,
     sessionRecoveryAttempts: 0,
+    syncAttempts: 0,
+    syncRetryAt: 0,
     updatedAt: now,
-  }).where(inArray(subscriptions.id, subscriptionIds));
-  return runId;
+  }).where(and(
+    inArray(subscriptions.id, subscriptionIds),
+    legacySnapshot && eq(subscriptions.syncStatus, legacySnapshot.syncStatus),
+    legacySnapshot && sql`${subscriptions.syncRunId} IS ${legacySnapshot.syncRunId}`,
+  ));
+  return (result.meta.changes ?? 0) > 0;
 }
 
 export async function markSyncRunning(
@@ -120,10 +141,13 @@ export async function markSyncRunning(
   subscriptionId: string,
   runId: string,
   now = new Date().toISOString(),
+  attempt = 1,
 ): Promise<boolean> {
   const result = await db.update(subscriptions).set({
     syncStatus: "running",
     syncStartedAt: now,
+    syncAttempts: attempt,
+    syncRetryAt: 0,
     syncFinishedAt: null,
     syncErrorCode: null,
     syncErrorMessage: null,
@@ -132,6 +156,8 @@ export async function markSyncRunning(
     eq(subscriptions.id, subscriptionId),
     eq(subscriptions.syncRunId, runId),
     eq(subscriptions.syncStatus, "queued"),
+    lt(subscriptions.syncAttempts, attempt),
+    lte(subscriptions.syncRetryAt, Date.parse(now)),
   ));
   return (result.meta?.changes ?? 0) > 0;
 }
@@ -155,10 +181,15 @@ export async function markSyncError(
   subscriptionId: string,
   runId: string,
   failure: PublicSyncFailure,
+  harvestRetryAt?: number,
 ): Promise<boolean> {
-  const now = new Date().toISOString();
+  const now = new Date(Date.now()).toISOString();
   const result = await db.update(subscriptions).set({
     syncStatus: "error",
+    ...(harvestRetryAt === undefined ? {} : {
+      harvestFailures: sql`${subscriptions.harvestFailures} + 1`,
+      harvestRetryAt,
+    }),
     syncFinishedAt: now,
     syncErrorCode: failure.code,
     syncErrorMessage: failure.message,
@@ -192,10 +223,12 @@ export async function markSyncRetrying(
   subscriptionId: string,
   runId: string,
   failure: PublicSyncFailure,
+  delaySeconds = 0,
 ): Promise<void> {
   const now = new Date().toISOString();
   await db.update(subscriptions).set({
     syncStatus: "queued",
+    syncRetryAt: Date.now() + delaySeconds * 1000,
     syncFinishedAt: null,
     syncErrorCode: failure.code,
     syncErrorMessage: failure.message,
@@ -226,7 +259,8 @@ export async function expireInterruptedRun(
 
 export function isRetryableSyncFailure(error: unknown): boolean {
   if (!(error instanceof HarvestError)) return true;
-  return !/NEEDS_REAUTH|FEATURE_NOT_ENABLED|INVALID_HARVEST_URL/i.test(error.message);
+  return !/NEEDS_REAUTH|FEATURE_NOT_ENABLED|INVALID_HARVEST_URL/i.test(error.message)
+    && !["HARVEST_SUPPLEMENT_UNAUTHORIZED", "NO_CQU_BINDING", "FORBIDDEN"].includes(error.message);
 }
 
 /**

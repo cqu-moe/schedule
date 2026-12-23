@@ -18,6 +18,7 @@ import { spreadEnqueue, SpreadEnqueueError } from "../utils/queue";
 import { fetchPersonalHarvest, HarvestError } from "../services/cqu-harvest";
 import {
   capacityRetryDelay,
+  harvestBackoffMs,
   CAPACITY_RETRY_MAX_ATTEMPTS,
   CAPACITY_RETRY_CODES,
   sessionRecoveryRetryDelay,
@@ -35,13 +36,19 @@ import {
   markSyncRunning,
   markSyncSuccess,
   publicSyncFailure,
-  queueSyncRun,
+  queueSyncRuns,
   isRetryableSyncFailure,
   claimSubscriptionRun,
   claimSessionRecoveryAttempt,
   expireInterruptedRun,
   type PublicSyncFailure,
 } from "../services/sync-status";
+import {
+  admitPersonalHarvest,
+  finishPersonalProbe,
+  readPersonalPause,
+  recordPersonalOutage,
+} from "../services/personal-harvest-pause";
 import { captureScheduleException } from "../lib/posthog";
 import {
   type ScheduleSyncTerminal,
@@ -80,8 +87,9 @@ async function markTerminalError(
   lifecycle: ExecutionContext | undefined,
   terminal: ScheduleSyncTerminal,
   failure: PublicSyncFailure,
+  harvestRetryAt?: number,
 ): Promise<boolean> {
-  const won = await markSyncError(db, terminal.subscriptionId, terminal.runId, failure);
+  const won = await markSyncError(db, terminal.subscriptionId, terminal.runId, failure, harvestRetryAt);
   if (won) captureScheduleSyncTerminal(env, lifecycle, terminal, "failure", failure.code);
   return won;
 }
@@ -108,7 +116,7 @@ async function markTerminalSuccess(
  *
  * NOTE: the cron runs every 15 minutes, so the cron period (15min) is the hard
  * FLOOR on effective auto-refresh frequency. Successful syncs respect each
- * user's sync_interval; failed runs can restart at most once per hour. The
+ * user's sync_interval; failed harvests have a separate backoff. The
  * faster cadence exists for entitlement reconciliation (issue #87).
  */
 export async function enqueueScheduleSync(env: Env, lifecycle?: ExecutionContext): Promise<void> {
@@ -138,6 +146,7 @@ async function enqueueRegularScheduleSync(env: Env, lifecycle?: ExecutionContext
       syncStatus: subscriptions.syncStatus,
       syncRequestedAt: subscriptions.syncRequestedAt,
       syncErrorCode: subscriptions.syncErrorCode,
+      harvestRetryAt: subscriptions.harvestRetryAt,
     })
     .from(subscriptions);
 
@@ -152,6 +161,10 @@ async function enqueueRegularScheduleSync(env: Env, lifecycle?: ExecutionContext
   const capsCache = new Map<string, CalendarCaps | null>();
   const now = Date.now();
   const due: ScheduleSyncMessage[] = [];
+  const pause = await readPersonalPause(env.DB);
+  let probeQueued = false;
+  // Rotate probes so one broken binding cannot monopolize recovery.
+  if (pause) allSubs.sort((a, b) => (a.syncRequestedAt ?? "").localeCompare(b.syncRequestedAt ?? ""));
 
   for (const sub of allSubs) {
     if (mode === "migration" && PERSONAL_SOURCE_TYPES.has(sub.sourceType)) continue;
@@ -227,27 +240,21 @@ async function enqueueRegularScheduleSync(env: Env, lifecycle?: ExecutionContext
     // Entitlement gate: don't sync subs whose required cap was revoked.
     if (!entitled) continue;
 
-    // Preserve the hourly failure-retry floor while reconciling caps every 15min.
-    if (sub.syncStatus === "error" && !isDue(sub.syncRequestedAt, 60, now)) continue;
+    // Reconcile entitlements above even while all browser work is paused.
+    if (pause && (pause.next_probe_at > now || probeQueued)) continue;
+    if (sub.harvestRetryAt > now) continue;
+    if (sub.syncStatus === "error" && sub.syncErrorCode !== "HARVEST_PAUSED"
+        && !isDue(sub.syncRequestedAt, 60, now)) continue;
 
     const activeRunAge = sub.syncRequestedAt ? now - Date.parse(sub.syncRequestedAt) : Infinity;
     const hasActiveRun = (sub.syncStatus === "queued" || sub.syncStatus === "running")
       && Number.isFinite(activeRunAge)
       && activeRunAge < ACTIVE_SYNC_RUN_WINDOW_MS;
     if (!hasActiveRun && isDue(sub.lastSyncedAt, capsSyncInterval(caps), now)) {
-      if (sub.sourceType === "personal") {
-        const claim = await claimSubscriptionRun(env.DB, sub.id, "cron", new Date(now).toISOString());
-        if (claim.kind === "accepted") {
-          due.push({
-            subscriptionId: sub.id,
-            userId: sub.userId,
-            trigger: "cron",
-            runId: claim.runId,
-          });
-        }
-      } else {
-        const runId = await queueSyncRun(db, sub.id, "cron");
-        due.push({ subscriptionId: sub.id, userId: sub.userId, trigger: "cron", runId });
+      const claim = await claimSubscriptionRun(env.DB, sub.id, "cron", new Date(now).toISOString(), sub);
+      if (claim.kind === "accepted") {
+        probeQueued = true;
+        due.push({ subscriptionId: sub.id, userId: sub.userId, trigger: "cron", runId: claim.runId });
       }
     }
   }
@@ -379,7 +386,8 @@ export async function processScheduleSyncBatch(
   const personalNotificationByUser = new Map<string, Promise<void>>();
   const externalByUser = new Map<string, Promise<void>>();
 
-  function fetchBatchPersonalHarvest(userId: string): Promise<PersonalHarvest> {
+  function fetchBatchPersonalHarvest(userId: string, probe: boolean): Promise<PersonalHarvest> {
+    if (probe) return fetchPersonalHarvest(env, userId, { deadlineAt, bypassCache: true });
     const existing = personalHarvestByUser.get(userId);
     if (existing) return existing;
     const pending = fetchPersonalHarvest(env, userId, { deadlineAt });
@@ -401,7 +409,11 @@ export async function processScheduleSyncBatch(
 
   const results = await Promise.allSettled(
     batch.messages.map(async (message) => {
-      const { subscriptionId, userId, trigger } = message.body;
+      const { subscriptionId, userId } = message.body;
+      let trigger = message.body.trigger;
+      let probe = false;
+      let previousFailures = 0;
+      const attempt = message.attempts ?? 1;
       let runId = message.body.runId;
       let syncTargetIds = [subscriptionId];
       // First request time of THIS sync run (ms epoch), used to bound the
@@ -416,12 +428,12 @@ export async function processScheduleSyncBatch(
         trigger: trigger ?? "admin",
         requestedAt: runFirstRequestedAt,
         executionStartedAt,
-        deliveryAttempt: message.attempts ?? 1,
+        deliveryAttempt: attempt,
         sessionRecoveryAttempts,
       } : null;
-      const failTarget = async (targetId: string, failure: PublicSyncFailure) => {
+      const failTarget = async (targetId: string, failure: PublicSyncFailure, retryAt?: number) => {
         const current = terminal(targetId);
-        return current ? markTerminalError(db, env, lifecycle, current, failure) : false;
+        return current ? markTerminalError(db, env, lifecycle, current, failure, retryAt) : false;
       };
       const succeedTarget = async (targetId: string) => {
         const current = terminal(targetId);
@@ -431,9 +443,25 @@ export async function processScheduleSyncBatch(
         const current = terminal(targetId);
         if (current) captureScheduleSyncTerminal(env, lifecycle, current, "success");
       };
+      // The subscription may already be terminal if the separate pause write
+      // failed. Redelivery repairs that transition without another browser call.
+      const acknowledgeTerminal = async (outcome: "success" | "error", code?: string | null) => {
+        if (runId && trigger !== "manual" && trigger !== "admin") {
+          try {
+            if (outcome === "success") await finishPersonalProbe(env, runId, lifecycle);
+            else if (code) await recordPersonalOutage(env, code, lifecycle);
+          } catch {
+            message.retry({ delaySeconds: 60 });
+            return;
+          }
+        }
+        message.ack();
+      };
       try {
         if (message.body.purpose === "external_directory") {
-          await processExternalDirectory(env, message, batch.messages.some(other => other.body.userId === userId && other.body.purpose !== "external_directory"));
+          const foreground = batch.messages.some(other =>
+            other.body.userId === userId && other.body.purpose !== "external_directory");
+          await processExternalDirectory(env, message, foreground, lifecycle);
           return;
         }
         if (message.body.purpose === "external_term_check") {
@@ -487,6 +515,12 @@ export async function processScheduleSyncBatch(
           message.ack();
           return;
         }
+        // A legacy message without a run ID uses the stable queue ID across
+        // retries. Canonical rows above always require an explicit run ID.
+        if (!runId && message.id && message.id === sub.syncRunId) runId = message.id;
+        // D1 is authoritative even for old queue bodies without a trigger.
+        if (runId) trigger = sub.syncTrigger ?? trigger;
+        previousFailures = sub.harvestFailures;
         // Retry budgets use the original D1 request time, not redelivery time.
         runFirstRequestedAt = sub.syncRequestedAt ? Date.parse(sub.syncRequestedAt) : Number.NaN;
         sessionRecoveryAttempts = sub.sessionRecoveryAttempts;
@@ -507,7 +541,7 @@ export async function processScheduleSyncBatch(
             syncStatus: sub.syncStatus,
             message: "This sync run already reached a terminal state",
           }));
-          message.ack();
+          await acknowledgeTerminal(sub.syncStatus, sub.syncErrorCode);
           return;
         }
         if (runId && sub.syncStatus === "running") {
@@ -527,9 +561,29 @@ export async function processScheduleSyncBatch(
           message.retry({ delaySeconds: 60 });
           return;
         }
+        if (runId && sub.syncAttempts >= attempt) {
+          message.ack();
+          return;
+        }
+        const remainingMs = sub.syncRetryAt - Date.now();
+        if (runId && remainingMs > 0) {
+          message.retry({ delaySeconds: Math.ceil(remainingMs / 1000) });
+          return;
+        }
         if (!runId) {
-          runId = await queueSyncRun(db, subscriptionId, trigger ?? "admin");
-          // queueSyncRun just stamped syncRequestedAt for this new run.
+          // Old legacy messages had no generation. Never let one supersede a
+          // live run or shorten a persisted wait by creating a fresh generation.
+          if ((attempt > 1 && message.id) || (trigger !== "manual" && sub.harvestRetryAt > Date.now())
+              || sub.syncStatus === "running" || sub.syncStatus === "queued") {
+            message.ack();
+            return;
+          }
+          runId = message.id ?? crypto.randomUUID();
+          trigger ??= "initial";
+          if (!await queueSyncRuns(db, [subscriptionId], trigger, runId, sub)) {
+            message.ack();
+            return;
+          }
           runFirstRequestedAt = Date.now();
           sessionRecoveryAttempts = 0;
           captureScheduleSyncStarted(env, lifecycle, {
@@ -540,7 +594,7 @@ export async function processScheduleSyncBatch(
           });
         }
         const runningAt = Date.now();
-        if (!(await markSyncRunning(db, sub.id, runId, new Date(runningAt).toISOString()))) {
+        if (!(await markSyncRunning(db, sub.id, runId, new Date(runningAt).toISOString(), attempt))) {
           if (sub.sourceType === "personal") message.retry({ delaySeconds: 60 });
           else message.ack();
           return;
@@ -625,11 +679,22 @@ export async function processScheduleSyncBatch(
           return;
         }
 
+        if (trigger !== "manual" && trigger !== "admin") {
+          const admission = sub.harvestRetryAt > Date.now()
+            ? "paused" : await admitPersonalHarvest(env.DB, runId);
+          if (admission === "paused") {
+            await failTarget(sub.id, { code: "HARVEST_PAUSED", message: "学校系统暂时不可用，稍后自动重试" });
+            message.ack();
+            return;
+          }
+          probe = admission === "probe";
+        }
+
         if (sub.sourceType === "personal") {
           syncTargetIds = [sub.id];
-          const result = await executePersonalSync(env, sub, runId, deadlineAt);
-          if (result.committed) captureCommittedSuccess(sub.id);
+          const result = await executePersonalSync(env, sub, runId, deadlineAt, probe);
           if (result.committed) {
+            captureCommittedSuccess(sub.id);
             try {
               await processBatchPersonalNotification(userId, result.data, caps);
             } catch {
@@ -640,7 +705,8 @@ export async function processScheduleSyncBatch(
               }));
             }
           }
-          message.ack();
+          if (probe && result.committed) await acknowledgeTerminal("success");
+          else message.ack();
           return;
         }
 
@@ -667,10 +733,10 @@ export async function processScheduleSyncBatch(
         await Promise.all(
           syncTargetIds
             .filter(targetId => targetId !== subscriptionId)
-            .map(targetId => markSyncRunning(db, targetId, runId!, new Date(runningAt).toISOString())),
+            .map(targetId => markSyncRunning(db, targetId, runId!, new Date(runningAt).toISOString(), attempt)),
         );
 
-        const { ctx, data: personalData } = await fetchBatchPersonalHarvest(userId);
+        const { ctx, data: personalData } = await fetchBatchPersonalHarvest(userId, probe);
         // ICS UID namespace: the harvest path has no 学号, but sub.sourceId is
         // pinned to the auth user.id for personal subs (see routes/v2/subscriptions
         // "pin it to the trusted auth user.id"), so it is per-user-stable and
@@ -709,15 +775,16 @@ export async function processScheduleSyncBatch(
           }),
         );
 
-        message.ack();
+        if (probe && personalSubs.some((target, index) => committed[index] && target.syncRunId === runId)) {
+          await acknowledgeTerminal("success");
+        } else message.ack();
       } catch (e) {
         if (e instanceof HarvestError) {
-          const attempt = message.attempts ?? 1;
           const failure = publicSyncFailure(e);
           if (runId && SESSION_RECOVERY_RETRY_CODES.has(failure.code)) {
             const recoveryAttempt = await claimSessionRecoveryAttempt(
               env.DB,
-              subscriptionId,
+              syncTargetIds[0],
               runId,
             );
             if (recoveryAttempt === null) {
@@ -735,7 +802,7 @@ export async function processScheduleSyncBatch(
             // retry limit; the separate recovery counter must not outlive it.
             if (delaySeconds !== null && attempt < CAPACITY_RETRY_MAX_ATTEMPTS) {
               await Promise.all(syncTargetIds.map(targetId =>
-                markSyncRetrying(db, targetId, runId!, failure)));
+                markSyncRetrying(db, targetId, runId!, failure, delaySeconds)));
               console.warn(JSON.stringify({
                 event: "queue.schedule_sync.session_recovery_retry",
                 subscriptionId,
@@ -743,7 +810,7 @@ export async function processScheduleSyncBatch(
                 recoveryAttempt,
                 execution_duration_ms: Date.now() - executionStartedAt!,
                 delaySeconds,
-                error: e.message,
+                error: failure.code,
                 message: "CQU session is recovering; scheduling bounded retry",
               }));
               message.retry({ delaySeconds });
@@ -759,7 +826,7 @@ export async function processScheduleSyncBatch(
               subscriptionId,
               attempt,
               recoveryAttempt,
-              error: e.message,
+              error: failure.code,
               message: "Session recovery budget exhausted; keeping cached calendar",
             }));
             message.ack();
@@ -785,13 +852,13 @@ export async function processScheduleSyncBatch(
             if (delaySeconds !== null) {
               const waitFailure = capacityWaitFailure(e);
               await Promise.all(syncTargetIds.map(targetId =>
-                markSyncRetrying(db, targetId, runId!, waitFailure)));
+                markSyncRetrying(db, targetId, runId!, waitFailure, delaySeconds)));
               console.warn(JSON.stringify({
                 event: "queue.schedule_sync.capacity_retry",
                 subscriptionId,
                 attempt,
                 delaySeconds,
-                error: e.message,
+                error: failure.code,
                 message: "Browser capacity full; scheduling bounded retry",
               }));
               message.retry({ delaySeconds });
@@ -811,7 +878,7 @@ export async function processScheduleSyncBatch(
                 event: "queue.schedule_sync.capacity_exhausted",
                 subscriptionId,
                 attempt,
-                error: e.message,
+                error: failure.code,
                 message: "Capacity wait budget exhausted; failing this sync run",
               }));
               message.ack();
@@ -820,47 +887,54 @@ export async function processScheduleSyncBatch(
             // Missing/invalid run start time: fall through to the original
             // finite retry below instead of waiting without a bound.
           }
-          if (runId && isRetryableSyncFailure(e) && attempt <= SYNC_RETRY_DELAYS_SECONDS.length) {
+          // The RPC may hide a failing supplemental GET behind HARVEST_TRANSIENT.
+          // Allow one quick retry, then rely on cross-run backoff. A probe is one shot.
+          const background = trigger !== "manual" && trigger !== "admin";
+          const retryLimit = background && failure.code === "HARVEST_TRANSIENT"
+            ? 1 : SYNC_RETRY_DELAYS_SECONDS.length;
+          if (runId && !probe && isRetryableSyncFailure(e) && attempt <= retryLimit) {
             const delaySeconds = SYNC_RETRY_DELAYS_SECONDS[attempt - 1];
             await Promise.all(syncTargetIds.map(targetId =>
-              markSyncRetrying(db, targetId, runId!, failure)));
+              markSyncRetrying(db, targetId, runId!, failure, delaySeconds)));
             console.warn(JSON.stringify({
               event: "queue.schedule_sync.harvest_retry",
               subscriptionId,
               attempt,
               delaySeconds,
-              error: e.message,
+              error: failure.code,
               message: "Transient harvest failure; scheduling retry",
             }));
             message.retry({ delaySeconds });
             return;
           }
-          if (runId) await Promise.all(syncTargetIds.map(targetId => failTarget(targetId, failure)));
+          // User-action errors such as NEEDS_REAUTH keep the existing hourly recheck.
+          const retryAt = background && (isRetryableSyncFailure(e) || failure.code === "HARVEST_SUPPLEMENT_UNAUTHORIZED")
+            ? Date.now() + harvestBackoffMs(previousFailures) : undefined;
+          const wins = await Promise.all(syncTargetIds.map(targetId => failTarget(targetId, failure, retryAt)));
           console.warn(
             JSON.stringify({
               event: "queue.schedule_sync.harvest_failed",
               subscriptionId,
-              error: e.message,
+              error: failure.code,
               attempt,
               message: "Harvest failed permanently or retries exhausted",
             }),
           );
-          message.ack();
+          if (wins.some(Boolean)) await acknowledgeTerminal("error", failure.code);
+          else message.ack();
           return;
         }
-        const msg = e instanceof Error ? e.message : String(e);
-        const attempt = message.attempts ?? 1;
         const failure = publicSyncFailure(e);
-        if (runId && attempt <= SYNC_RETRY_DELAYS_SECONDS.length) {
+        if (runId && !probe && attempt <= SYNC_RETRY_DELAYS_SECONDS.length) {
           const delaySeconds = SYNC_RETRY_DELAYS_SECONDS[attempt - 1];
           await Promise.all(syncTargetIds.map(targetId =>
-            markSyncRetrying(db, targetId, runId!, failure)));
+            markSyncRetrying(db, targetId, runId!, failure, delaySeconds)));
           console.error(JSON.stringify({
             event: "queue.schedule_sync.retry",
             subscriptionId,
             attempt,
             delaySeconds,
-            error: msg,
+            error: failure.code,
             message: "Schedule sync failed; scheduling retry",
           }));
           message.retry({ delaySeconds });
@@ -877,7 +951,7 @@ export async function processScheduleSyncBatch(
           JSON.stringify({
             event: "queue.schedule_sync.failed",
             subscriptionId,
-            error: msg,
+            error: failure.code,
             message: "Schedule sync failed",
           }),
         );

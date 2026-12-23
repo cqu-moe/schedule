@@ -7,8 +7,7 @@
  * BOTH a 45-minute window (from the sync run's first request) and 45 attempts,
  * so every queue message has a definite end.
  *
- * All other failures keep the original finite retry behavior — raising the
- * queue platform max_retries to 45 does NOT extend their backoff.
+ * Raising queue max_retries to 45 does not extend ordinary retry budgets.
  */
 
 /** Stable failure codes that mean "browser capacity is temporarily full". */
@@ -75,3 +74,23 @@ export function capacityRetryDelay(
   const jitter = Number.isFinite(jitterSeconds) ? Math.floor(jitterSeconds) : 0;
   return 60 + Math.max(0, Math.min(30, jitter));
 }
+
+const HOUR = 60 * 60_000;
+const HARVEST_BACKOFF_HOURS = [2, 4, 8, 24] as const;
+
+/** Count completed failed runs, never individual queue deliveries. */
+export function harvestBackoffMs(previousFailures: number): number {
+  return HOUR * HARVEST_BACKOFF_HOURS[Math.min(previousFailures, HARVEST_BACKOFF_HOURS.length - 1)];
+}
+
+// Only compare stable, provider-wide failure codes. No session, binding,
+// entitlement, capacity or free-form error can count towards a shared pause.
+export const SYSTEMIC_HARVEST_CODES: ReadonlySet<string> = new Set([
+  "HARVEST_TRANSIENT",
+  "HARVEST_SUPPLEMENT_UNAUTHORIZED",
+  "HARVEST_RPC_UNAVAILABLE",
+  "CQU_WAF_BLOCKED",
+  "WAF_CHALLENGE",
+  "BROWSER_DEADLINE",
+  "BROWSER_INSTANCE_REPLACED",
+]);
