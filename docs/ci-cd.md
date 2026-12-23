@@ -9,7 +9,7 @@
 - 视频：遵循 [视频 README](../video/README.md)；`postrender` 继续生成封面并执行完整视频解码检查。
 - 应用 E2E：遵循 [E2E README](../e2e/README.md)，保留当前 Chromium 门禁及发布浏览器矩阵。
 
-GitHub Actions 以各依赖目录的 pnpm 锁文件确定 store 缓存。E2E 的 `e2e/auth-dependency.json` 固定在迁移前的 Auth，仍用 npm 安装该历史提交根依赖；这条兼容路径和 npm 缓存须在明确升级 Auth pin 并完成集成验收后再移除。
+GitHub Actions 按各目录的 pnpm 锁文件缓存依赖。应用集成测试还使用 `e2e/auth-dependency.json` 的完整提交号与 `e2e/prepare.mjs` 作为缓存键。固定 Auth 根目录和前端均通过 pnpm 冻结安装。升级时先核对 Auth 已合并的提交和干净的依赖目录，再执行 `pnpm run e2e:prepare`、[真实应用旅程和失败控制](../e2e/README.md)。浏览器测试通过临时本地 HTTPS 回调，需可用的 OpenSSL。
 
 ## Cloudflare Workers Builds
 

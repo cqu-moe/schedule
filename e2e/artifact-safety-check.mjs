@@ -32,7 +32,7 @@ import {join} from 'node:path';
 import {sanitizeArtifacts} from ${JSON.stringify(pathToFileURL(resolve('e2e/artifact-safety.mjs')).href)};
 const c=JSON.parse(await fs.readFile(new URL('./config.json',import.meta.url)));
 async function inspect(dir){for(const e of await fs.readdir(dir,{withFileTypes:true})){const p=join(dir,e.name);if(e.isDirectory())await inspect(p);else if((await fs.readFile(p,'utf8')).includes(c.unknown))throw new Error('Sensitive synthetic value found in E2E text artifacts');}}
-export async function startSchedule(){return {origin:'http://127.0.0.1:1',authOrigin:'http://127.0.0.1:2',controlOrigin:'http://127.0.0.1:3',schoolOrigin:'http://127.0.0.1:4',authCommit:'843134bec42690958d85881d850c5890c66367e0',
+export async function startScheduleForBrowser({authCommit}){return {origin:'http://127.0.0.1:1',authOrigin:'http://127.0.0.1:2',controlOrigin:'http://127.0.0.1:3',schoolOrigin:'http://127.0.0.1:4',authCommit,
  async diagnostics(){return {token:c.known};},
  async close(){if(c.fault==='primary-cleanup')throw new Error('CONTROL cleanup failed '+c.known);return {platform:{proxyObjectsRemoved:true,removedProxyIds:[],removedContainerIds:[]}};},
  async checkArtifacts(dir){const manifest=await sanitizeArtifacts(dir,{redact:async()=>{},check:inspect,secrets:new Set([c.known]),privateRoot:c.directory});
@@ -40,7 +40,7 @@ export async function startSchedule(){return {origin:'http://127.0.0.1:1',authOr
   await fs.writeFile(join(c.directory,'checked'),'checked');return manifest;}
 };}
 `);
-  await writeFile(loader, `export async function resolve(s,c,n){if(s==='./runtime.mjs'&&c.parentURL?.endsWith('/e2e/run.mjs'))return {url:${JSON.stringify(pathToFileURL(fixture).href)},shortCircuit:true};return n(s,c);}`);
+  await writeFile(loader, `export async function resolve(s,c,n){if(s==='./release-runtime.mjs'&&c.parentURL?.endsWith('/e2e/run.mjs'))return {url:${JSON.stringify(pathToFileURL(fixture).href)},shortCircuit:true};return n(s,c);}`);
   const provider = join(directory, 'cli.mjs');
   await writeFile(provider, `import fs from 'node:fs/promises';import {join} from 'node:path';
 const c=JSON.parse(await fs.readFile(new URL('./config.json',import.meta.url)));

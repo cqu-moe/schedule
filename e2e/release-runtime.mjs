@@ -5,7 +5,7 @@ import { startSchedule } from './runtime.mjs';
 import { holdLoopbackPort, startLocalTlsProxy, preserveFailures } from './local-tls.mjs';
 
 export async function startScheduleForBrowser(options) {
-  if (process.env.SCHEDULE_E2E_BROWSER !== 'webkit') return startSchedule(options);
+  // Registered Web clients require HTTPS callbacks, including on loopback.
   assert.equal(options.publicOrigin, undefined, 'The release runner owns its TLS origin');
   let reservation, runtime, proxy, privateRoot;
   try {

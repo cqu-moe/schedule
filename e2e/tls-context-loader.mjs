@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 // Bounded fallback for the demonstrated Web SPI 0.15 TLS option gap. This
 // changes one context option in memory; installed package bytes stay intact.
-assert.equal(process.env.SCHEDULE_E2E_BROWSER, 'webkit');
+const browser = process.env.SCHEDULE_E2E_BROWSER;
+assert.ok(['chromium', 'firefox', 'webkit'].includes(browser));
 const origin = new URL(process.env.SCHEDULE_E2E_URL);
 assert.equal(origin.protocol, 'https:');
 assert.equal(origin.hostname, '127.0.0.1');
@@ -32,7 +33,7 @@ registerHooks({
     assert.equal(source.split(needle).length, 2, 'TLS fallback must change exactly one context creation site');
     const transformed = source.replace(needle, 'contextOptions: {\n                ignoreHTTPSErrors: true,\n                viewport: this.viewport,');
     writeFileSync(join(output, `tls-context-${process.pid}.json`), JSON.stringify({
-      adapter: 'schedule-webkit-local-tls', browser: 'webkit', pid: process.pid,
+      adapter: 'schedule-local-tls', browser, pid: process.pid,
       origin: origin.origin, dependencyVersion: '0.15.0', sourceHash,
       transformedHash: createHash('sha256').update(transformed).digest('hex'),
       contextOption: { ignoreHTTPSErrors: true }, installedSourceUnchanged: true,

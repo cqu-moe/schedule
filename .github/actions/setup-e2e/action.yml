@@ -7,13 +7,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # The pinned historical Auth checkout still uses npm.
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-      with:
-        node-version: '22'
-        cache: npm
-        cache-dependency-path: |
-          e2e/auth-dependency.json
     - uses: ./.github/actions/setup-frontend
       with:
         # A frontend-only job must not win the immutable cache key before Auth is installed.

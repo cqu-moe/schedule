@@ -12,9 +12,16 @@ async def curriculum(request):
         return web.HTTPFound("https://sso.cqu.edu.cn/login?" + urlencode({
             "service": "https://my.cqu.edu.cn/authserver/authentication/cas"}))
     record("curriculum_page")
-    return html('''<html><body>合成个人课表<script>
-      localStorage.setItem('cqu_edu_ACCESS_TOKEN', JSON.stringify('synthetic-school-token'));
-      fetch('/api/resourceapi/session/info-detail');
+    return html('''<html><body><div id="app">合成个人课表</div><script>
+      const workspace = {
+        config: {examApi: '/api/exam', resourceApi: '/api/resourceapi'},
+        request: {async get(path, params, base) {
+          const r = await fetch(base + path, {headers: {'X-School-Client': 'workspace'}});
+          return {status: r.status, data: await r.json()};
+        }}
+      };
+      document.querySelector('#app').__vue__ = {$u: workspace};
+      workspace.request.get('/session/info-detail', {}, workspace.config.resourceApi);
       fetch('/api/timetable/class/timetable/student/my-table-detail?sessionId=202610', {
         method:'POST', headers:{'content-type':'application/json'}, body:'{}'
       });
@@ -24,6 +31,13 @@ async def curriculum(request):
 async def schedule_api(request):
     if request.cookies.get("MY_SESSION") != str(generation):
         return web.json_response({"error": "SCHOOL_SESSION_EXPIRED"}, status=401)
+    client = request.headers.get('X-School-Client')
+    if request.path in ('/api/resourceapi/session/info-detail', '/api/resourceapi/session/list',
+                        '/api/resourceapi/department/list', '/api/exam/examTask/get-student-exam-list'):
+        if (client not in ('workspace', 'timetable') or 'Authorization' in request.headers
+                or (request.path.endswith('/department/list') and client != 'timetable')
+                or (request.path.endswith('/get-student-exam-list') and client != 'workspace')):
+            return web.json_response({"error": "SCHOOL_CLIENT_REQUIRED"}, status=401)
     if request.path.endswith('/session/info-detail'):
         return web.json_response({"curSessionId": state["session"], "sessionFinder": [
             {"id": state["session"], "name": "2026-2027春" if state["session"] == "202611" else "2026-2027秋"}]})
@@ -126,6 +140,9 @@ async def external_api(request):
         if state['mode'] == 'external_v2':
             rows = [{**row, **{key: row[key]+'新版' for key in ['name','className','roomName'] if key in row}} for row in rows]
         if kind == 'course_catalog':
+            if request.query.get('pageSize') == '10000':
+                # A raw response exceeds one CDP message. Only the course fields may cross.
+                rows = [{**row, 'unused': 'x' * (5 * 1024 * 1024)} for row in rows]
             return web.json_response({"status":"success","ok":True,"data":rows})
         return web.json_response(rows)
     if '/class/timetable/' in path and path.endswith('/table-detail'):
