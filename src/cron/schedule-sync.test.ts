@@ -695,6 +695,27 @@ describe("processScheduleSyncBatch (consumer)", () => {
     expect(messages[0].ack).not.toHaveBeenCalled();
   });
 
+  it("uses one run for redeliveries of an old cron message without a run ID", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const sid = await insertSub();
+    const harvest = vi.spyOn(harvestModule, "fetchPersonalHarvest")
+      .mockRejectedValue(new HarvestError("HARVEST_TRANSIENT"));
+    async function deliver(attempts: number) {
+      const { batch } = makeBatch([{ subscriptionId: sid, userId: "user-1", trigger: "cron" }]);
+      Object.assign(batch.messages[0], { id: "legacy-queue-id", attempts });
+      await processScheduleSyncBatch(batch, env as unknown as Env);
+    }
+    await deliver(1);
+    await deliver(1);
+    expect(harvest).toHaveBeenCalledOnce();
+    vi.setSystemTime(Date.now() + 30_000);
+    await deliver(2);
+    await deliver(2);
+    expect(harvest).toHaveBeenCalledTimes(2);
+    const [row] = await db.select().from(subscriptions);
+    expect(row).toMatchObject({ syncStatus: "error", syncRunId: "legacy-queue-id", harvestFailures: 1 });
+  });
+
   it("retries when harvest throws a generic (non-harvest) error", async () => {
     const sid = await insertSub({ sourceType: "personal_all", sourceId: "user-1" });
     vi.spyOn(harvestModule, "fetchPersonalHarvest").mockRejectedValue(new Error("upstream 500"));

@@ -98,6 +98,8 @@ export async function applySyncResult(
       semesterStart: result.semesterStart,
       sessionName: ctx.semesterInfo.name || fallback.sessionName,
       lastSyncedAt: now,
+      harvestFailures: 0,
+      harvestRetryAt: 0,
       ...(syncRunId ? {
         syncStatus: "success" as const,
         syncFinishedAt: now,

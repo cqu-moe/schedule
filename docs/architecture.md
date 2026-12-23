@@ -35,7 +35,7 @@ flowchart LR
 | 身份与权限 | `src/routes/application-auth.ts` 处理登录回调，`services/application-session.ts` 解析本地会话并向中央 Auth 核对授权。`middleware/session.ts` 负责请求上下文，`services/entitlements.ts` 检查业务权益，`services/calendar-caps.ts` 负责离线权益缓存 | 管理 API 均由 `src/index.ts` 挂载；公开日历在路由内检查链接。见 application-auth、entitlements、index 测试及[权益撤销决策](decisions/2026-09-30-caps-revocation-slo.md) |
 | 个人订阅 | `personal-subscription-setup` 建立订阅与默认视图，`personal-setup-dispatch` 租约投递，`personal-subscription-views` 解析订阅或兼容视图 ID，`personal-subscription-sync` 执行刷新 | defaults、个人刷新、cron、列表、链接和日历读取。真实迁移测试 `personal-subscription-setup.real-d1.test.ts` |
 | 外部订阅 | `external-availability` 决定开放类型；`external-search` 提供查找，`external-directory` 发布目录，`external-target` 核对选择。创建、重选、学期核对、手动和自动同步分别在同名服务 | `routes/v2/external.ts`、`subscriptions.ts` 及后台队列。从 `external-*.test.ts` 按目标选择真实 D1 或路由测试 |
-| 同步执行 | `src/cron/schedule-sync.ts` 调度、分派、确认和重试；`sync-status` 按 run ID 条件写状态，`sync-retry-policy` 定义后退时序。消息形状见 `src/types/queues.ts` | cron 与 HTTP 发起，消费者检查运行代次。测试覆盖过期消息、重试及重入 |
+| 同步执行 | `src/cron/schedule-sync.ts` 调度、分派、确认和重试；`sync-status` 按 run ID 条件写状态，`sync-retry-policy` 定义后退时序。`personal-harvest-pause` 按不同账号的同码失败暂停后台抓取并认领探测。消息形状见 `src/types/queues.ts` | cron 与 HTTP 发起，消费者检查运行代次。测试覆盖过期消息、重试及重入 |
 | 日历与分享 | `routes/v2/calendar.ts` 读取后检查格式，`personal-calendar-projection` 选择视图，`domain/schedule` 统一展开教学周与节次，`ics` 和 `export` 输出日历和表格，`services/links` 解析链接格式 | `routes/v2/subscription-links.ts` 管理链接的六种操作并按主人和个人视图确定范围。同一链接可有多种格式。网页入口 `/view/:token` 使用独立受控的 view.json 资源。见 calendar、links、ics、export 测试 |
 | 通知 | `personal-notification-delivery` 拥有通知基线和分片投递，`schedule-notifications` 比较课表快照，`schedule-email` 渲染并按队列限制分封 | 消费者更新 D1 基线和分片游标，Auth 发信。见[邮件决策](decisions/2026-09-22-schedule-change-email.md) |
 | UI 和状态 | 共享底座拥有基础控件、主题与布局规范。`frontend/src/providers/app.tsx` 管理登录状态与配置，`hooks/useSubscriptions.ts` 加载订阅列表，Add、Dashboard、Calendar 各自拥有本页选择、轮询和显示状态 | React Router 加载页面，`api/index.ts` 管理 HTTP 传输。基础规范、交互测试和生产布局门禁见 [frontend/AGENTS.md](../frontend/AGENTS.md) |
@@ -58,7 +58,8 @@ flowchart LR
 | 数据 | 权威写入方 | 读取、派生与失效 |
 | --- | --- | --- |
 | 用户身份、绑定和授权 | 中央 Auth；本地 D1 中 `application_login`、`application_session` 由登录和会话模块管理 | 请求读取最新授权；后台用有期限的权益副本。撤销、临时故障和重新授权有各自的处理条件 |
-| 订阅、快照、运行状态 | D1 `subscriptions`；建立/重选模块写目标，同步模块按 run ID 和目标版本写运行结果 | API、公开日历及通知读取；旧版外部记录继续保留冻结数据 |
+| 订阅、快照、运行状态 | D1 `subscriptions`；建立/重选模块写目标，同步模块按 run ID 和目标版本写运行结果，个人抓取失败次数和下次允许时间随订阅保存 | API、公开日历及通知读取；旧版外部记录继续保留冻结数据 |
+| 个人后台抓取暂停 | D1 `personal_harvest_pause` 只在暂停期间保留一行，记录下次探测时间和探测运行 ID | cron 继续核对权限。消费者在调用 Auth 前复核，探测必须绕过缓存并提交成功后才能解除暂停 |
 | 个人开通、兼容视图 | D1 `personal_subscription_setup`、`personal_subscription_views`；setup 拥有阶段，dispatch 拥有租约 | 保留 legacy、migration、enabled 三种模式的差异；视图 ID 与公开链接持续可用 |
 | 链接权限和令牌 | D1 `calendar_links`；链接管理、权益协调和目标生命周期分别控制编辑、有效性和撤销 | 日历每次读取核对有效状态与格式；默认链接和共享链接规则不同 |
 | 手动次数 | 个人为 KV 的按用户、北京时间自然日软计数；外部为 D1 usage 与 reservation 的独立额度 | 个人发送成功后尽力计数，外部提交和失败返还由事务保护 |

@@ -43,7 +43,7 @@ const CAPTURE_TABLE = "my-table-detail";
 const CAPTURE_SESSION_LIST = "session/info-detail";
 
 /** Error thrown when a harvest result is missing a required body. Callers in
- *  schedule-sync treat this like a WAF/transient failure (ack, no retry). */
+ *  schedule-sync apply bounded retry or stop on a known permanent failure. */
 export class HarvestError extends Error {
   constructor(message: string) {
     super(message);
@@ -113,7 +113,7 @@ function isNon2xx(status: number): boolean {
  * instead of the real 课表/session body. Parsing that would either throw on
  * JSON.parse or yield EMPTY courses/exams — and applying that empty result as a
  * "successful" sync would WIPE the user's cached data. Treat it as a harvest
- * failure so the consumer acks-without-retry and leaves the existing data intact.
+ * failure so the consumer leaves the existing data intact.
  */
 function requireEntry(
   entries: HarvestEntry[],
@@ -142,8 +142,7 @@ function requireEntry(
  *     `JSON.parse` throws a plain `SyntaxError`.
  *
  * For a REQUIRED entry either mode throws {@link HarvestError} so the queue
- * consumer acks-without-retry (止血) instead of treating a SyntaxError as a
- * GENERIC failure and RETRYING. For an OPTIONAL entry either mode returns `null`
+ * consumer can apply the harvest retry policy. For an OPTIONAL entry either mode returns `null`
  * so the caller degrades (e.g. empty exams) without failing the whole harvest.
  *
  * Pre-resolved (non-null) entries only — absence of a REQUIRED capture is handled
@@ -269,7 +268,7 @@ export function mapHarvestToPersonalData(
   // previously-valid exam calendar (personal_exams / the exam slice of personal_all).
   // requireEntry rejects BOTH absence AND a non-2xx (412 瑞数 challenge / 401 / 5xx)
   // status with HarvestError, and parseEntry's `required: true` additionally rejects a
-  // 2xx-but-unparseable body → the consumer acks-without-retry and leaves the cached
+  // 2xx-but-unparseable body → the consumer leaves the cached
   // exams intact. A genuine empty exam list arrives as a real 2xx body with
   // {data:{content:[]}}, which parses to exams=[] without throwing.
   const examEntry = requireEntry(fetches, "get-student-exam-list", "get-student-exam-list");
@@ -295,12 +294,12 @@ export function mapHarvestToPersonalData(
  * is caught and the harvest proceeds normally.
  *
  * Throws {@link HarvestError} on `{error}` from auth or missing required bodies,
- * so the queue consumer can ack-without-retry (止血), same as the 412 path.
+ * so the queue consumer can apply its bounded failure policy.
  */
 export async function fetchPersonalHarvest(
   env: Env,
   userId: string,
-  options?: { deadlineAt?: number },
+  options?: { deadlineAt?: number; bypassCache?: boolean },
 ): Promise<{ ctx: SessionContext; data: PersonalScheduleData }> {
   if (!env.AUTH?.cquHarvest) {
     throw new HarvestError("AUTH.cquHarvest unavailable");
@@ -310,13 +309,24 @@ export async function fetchPersonalHarvest(
   // caught and treated as a miss). The cached value is the user's own schedule data
   // (not a secret); do not log it.
   const cacheKey = `${HARVEST_CACHE_PREFIX}${userId}`;
-  const cached = await readHarvestCache(env, cacheKey);
+  const cached = options?.bypassCache ? null : await readHarvestCache(env, cacheKey);
   if (cached) return cached;
 
   // One navigation captures the timetable/current semester and fetches both lists.
   const recipe = buildPersonalHarvestArgs(env, userId);
-  const harvest = await env.AUTH.cquHarvest(withDeadline(recipe, options));
+  let harvest;
+  try {
+    harvest = await env.AUTH.cquHarvest(withDeadline(recipe, options));
+  } catch {
+    throw new HarvestError("HARVEST_RPC_UNAVAILABLE");
+  }
+  // Auth currently forwards only err.code on an unsuccessful DO response.
+  // HARVEST_TRANSIENT alone cannot tell us which request failed or its status.
   if ("error" in harvest) throw new HarvestError(harvest.error);
+  if (harvest.fetches.some(entry => entry.status === 401
+      && (entry.url === EXAM_URL || entry.url === FULL_SESSION_URL))) {
+    throw new HarvestError("HARVEST_SUPPLEMENT_UNAUTHORIZED");
+  }
   const ctx = mapHarvestToSessionContext(harvest.captures, harvest.fetches);
 
   // Never materialize or cache a timetable without a usable semester start.
