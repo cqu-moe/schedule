@@ -198,6 +198,38 @@ async function checkLayout(browser, origin, { width, theme, reducedMotion, hidde
     await settle()
     assert.equal(await departments.textContent(), '计算机学院', `${label}: keyboard selection applied`)
     assert.equal(await departments.evaluate(element => element === document.activeElement), true, `${label}: picker focus restored`)
+    // A long list must scroll without shrinking each row below its text and action.
+    const courses = Array.from({ length: 8 }, (_, i) => ({
+      id: `course-${i}`, extra: `PHYS100${i}`,
+      name: i === 1 ? '大学物理实验与工程实践（全英文授课）' : `大学物理（${i + 1}）`,
+    }))
+    responses['/api/v2/external/search'] = {
+      ...responses['/api/v2/external/search'], results: courses, selection_token: 'course-search',
+    }
+    responses['/api/v2/me'].external = { search_types: ['course'], create_types: ['course'] }
+    await page.reload()
+    await page.getByRole('searchbox', { name: '搜索课程' }).fill('大学物理')
+    const results = page.getByRole('list', { name: '搜索结果' })
+    const buttons = results.getByRole('button', { name: /^选择课程/ })
+    await buttons.last().waitFor()
+    await shot('course-results')
+    assert.equal(await buttons.count(), courses.length)
+    assert.ok(await results.evaluate(list => list.scrollHeight > list.clientHeight), `${label}: expected scrollable results`)
+    const overflow = await results.getByRole('listitem').evaluateAll(rows => rows.map(row => {
+      const bounds = row.getBoundingClientRect()
+      return Math.max(...Array.from(row.children, child => {
+        const box = child.getBoundingClientRect()
+        return Math.max(bounds.top - box.top, box.bottom - bounds.bottom)
+      }))
+    }))
+    assert.ok(overflow.every(pixels => pixels <= 1), `${label}: course contents escape their rows by ${Math.max(...overflow)}px`)
+    await buttons.last().focus()
+    assert.ok(await buttons.last().evaluate(button => {
+      const rect = button.getBoundingClientRect()
+      const list = button.closest('ul').getBoundingClientRect()
+      return rect.height >= 44 && rect.top >= list.top - 1 && rect.bottom <= list.bottom + 1
+    }), `${label}: last course action is reachable and fully visible`)
+
     assert.deepEqual(unexpected, [], `${label}: unexpected API calls after keyboard flows`)
     assert.deepEqual(pageErrors, [], `${label}: browser errors`)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${label}: add page overflow`)

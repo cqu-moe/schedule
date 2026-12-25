@@ -268,9 +268,6 @@
   gap: var(--space-2);
 }
 .add-results {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
   max-height: 20rem;
   overflow-y: auto;
   margin: 0;
