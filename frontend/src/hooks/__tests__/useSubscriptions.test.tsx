@@ -107,6 +107,18 @@ describe('useSubscriptions', () => {
     expect(result.current.count).toBe(2)
   })
 
+  it('invalidates pending list data and quotas when setup resets the list', async () => {
+    let complete!: () => void
+    mockApi.getSubscriptions.mockImplementationOnce(() => new Promise(resolve => {
+      complete = () => resolve({ subscriptions: [mockSubscription()], count: 1, manual_remaining: 3 })
+    }))
+    const { result } = renderHook(() => useSubscriptions(), { wrapper })
+    act(() => { void result.current.load() })
+    act(() => result.current.reset())
+    await act(async () => complete())
+    expect(result.current).toMatchObject({ status: 'idle', loaded: false, subscriptions: [], manualRemaining: undefined })
+  })
+
   it('reset clears subscriptions and personal setup', async () => {
     mockApi.getSubscriptions.mockResolvedValueOnce({
       subscriptions: [mockSubscription()],

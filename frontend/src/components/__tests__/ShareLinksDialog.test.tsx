@@ -99,6 +99,39 @@ describe('ShareLinksDialog', () => {
     expect(input).not.toBeInTheDocument()
   })
 
+  it.each(['success', 'failure'])('ignores an older copy failure after a newer %s', async outcome => {
+    mountDialog([makeDefaultLink(), makeShareLink({ formats: ['web'] })])
+    let rejectFirst!: (reason: Error) => void
+    const write = vi.mocked(navigator.clipboard.writeText)
+    write.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject }))
+    if (outcome === 'failure') write.mockRejectedValueOnce(new Error('denied'))
+    else write.mockResolvedValueOnce(undefined)
+    const [personal, shared] = await screen.findAllByRole('button', { name: '复制 日历网页查看' })
+    await userEvent.click(personal)
+    await userEvent.click(shared)
+    expect(write).toHaveBeenCalledTimes(2)
+    const field = () => screen.queryByRole('textbox', { name: '课表链接' })
+    if (outcome === 'failure') expect(field()).toHaveValue('https://schedule.cqu.moe/view/share-token')
+    await act(async () => rejectFirst(new Error('late denial')))
+    if (outcome === 'failure') expect(field()).toHaveValue('https://schedule.cqu.moe/view/share-token')
+    else expect(field()).not.toBeInTheDocument()
+  })
+
+  it('discards a pending fallback when switching the subscription in the same dialog', async () => {
+    let deny!: () => void
+    vi.mocked(navigator.clipboard.writeText).mockImplementationOnce(() => new Promise((_, reject) => {
+      deny = () => reject(new Error('late denial'))
+    }))
+    const dialog = (id: string) => <ShareLinksDialog open
+      subscription={mockSubscription({ id, links: [makeDefaultLink({ token: id })] })}
+      shareLinkCount={0} atShareLimit={false} onOpenChange={vi.fn()} onChanged={vi.fn()} />
+    const view = renderWithApp(dialog('first'))
+    await userEvent.click(await screen.findByRole('button', { name: '复制 日历网页查看' }))
+    view.rerender(dialog('second'))
+    await act(async () => deny())
+    expect(screen.queryByRole('dialog', { name: '手动复制链接' })).not.toBeInTheDocument()
+  })
+
   it('returns focus to the form opener when Escape closes only the nested dialog', async () => {
     mountDialog()
     const opener = await screen.findByRole('button', { name: '新建共享链接' })

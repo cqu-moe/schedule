@@ -58,6 +58,21 @@ describe('Layout appearance menu', () => {
     vi.mocked(api.getMe).mockResolvedValue(mockMeResponse())
   })
 
+  it('omits the add route from navigation when neither feature is available', async () => {
+    vi.mocked(api.getMe).mockResolvedValue(mockMeResponse({ caps: { sync: false, external: false } }))
+    renderShell()
+    expect(await screen.findByRole('link', { name: '我的订阅' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '添加订阅' })).not.toBeInTheDocument()
+  })
+
+  it('names a search-only navigation entry after the available action', async () => {
+    vi.mocked(api.getMe).mockResolvedValue({ ...mockMeResponse(), cquBindStatus: 'active',
+      external: { search_types: ['room'], create_types: [] } })
+    renderShell()
+    expect(await screen.findByRole('link', { name: '搜索课表' })).toHaveAttribute('href', '/add')
+    expect(screen.queryByRole('link', { name: '添加订阅' })).not.toBeInTheDocument()
+  })
+
   it('closes after selecting a theme', async () => {
     const user = userEvent.setup()
     renderShell()

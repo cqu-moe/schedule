@@ -105,6 +105,15 @@ describe('AppProvider session and config', () => {
     expect(mockApi.getMe).toHaveBeenCalledTimes(1)
   })
 
+  it('orders sources for the UI and never grants creation for a non-searchable type', async () => {
+    mockApi.getConfig.mockResolvedValue({ public_url: window.location.origin })
+    mockApi.getMe.mockResolvedValue({ ...mockMeResponse(), external: {
+      search_types: ['admin_class', 'instructor'], create_types: ['admin_class', 'room', 'instructor'],
+    } })
+    renderProvider()
+    await waitFor(() => expect(screen.getByTestId('external-types')).toHaveTextContent(/^instructor,admin_class$/))
+  })
+
   it('pilot availability comes only from me and clears on session failure', async () => {
     mockApi.getConfig.mockResolvedValue({ public_url: '', external: { search_types: ['room'], create_types: ['room'] } })
     mockApi.getMe.mockResolvedValue({ ...mockMeResponse(), external: { search_types: ['course'], create_types: ['course'] } })

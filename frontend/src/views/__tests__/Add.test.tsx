@@ -38,21 +38,14 @@ function ReselectionLocation() {
   return location.pathname === '/dashboard' ? <p role="status">重新同步 {location.state?.reselection?.id} {location.state?.reselection?.runId}</p> : null
 }
 
-async function enableExternal() {
-  const sources = ['instructor', 'room', 'laboratory', 'course', 'admin_class']
-  mockApi.getMe.mockResolvedValue({ public_url: '', external: { search_types: sources, create_types: sources } })
-}
-
 describe('Add view (React)', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    mockApi.getMe.mockResolvedValue({ public_url: '', external: { search_types: [], create_types: [] } })
     mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [], count: 0 })
     mockApi.getDepartments.mockResolvedValue({ departments: [] })
   })
 
   it('submits a search with Enter from the input without repeating the debounce request', async () => {
-    await enableExternal()
     mockApi.searchExternal.mockResolvedValue({ session: { id: 'term', name: '当前学期' }, selection_token: 'receipt',
       results: [{ id: 'teacher', name: '测试教师' }] })
     const user = userEvent.setup()
@@ -73,7 +66,6 @@ describe('Add view (React)', () => {
   })
 
   it('keeps prior results through debounce, failed refresh and retry without accepting an old receipt', async () => {
-    await enableExternal()
     let rejectRefresh!: (error: unknown) => void
     let resolveRetry!: (result: unknown) => void
     mockApi.searchExternal
@@ -107,7 +99,6 @@ describe('Add view (React)', () => {
   })
 
   it('does not flash an empty state during debounce or accept late results from a replaced query', async () => {
-    await enableExternal()
     let resolveOlder!: (result: unknown) => void
     let resolveNewer!: (result: unknown) => void
     mockApi.searchExternal.mockResolvedValueOnce({ results: [] })
@@ -135,7 +126,6 @@ describe('Add view (React)', () => {
   })
 
   it('locks competing actions during submission and keeps the form through list refresh failure and retry', async () => {
-    await enableExternal()
     mockApi.searchExternal.mockResolvedValue({ session: { id: 'term', name: '当前学期' }, selection_token: 'receipt',
       results: [{ id: 'a', name: '教师甲' }, { id: 'b', name: '教师乙' }] })
     let resolveCreate!: (result: unknown) => void
@@ -169,7 +159,6 @@ describe('Add view (React)', () => {
   })
 
   it('keeps the current external submission focusable through loading and failure', async () => {
-    await enableExternal()
     mockApi.searchExternal.mockResolvedValueOnce({ session: { id: 'term', name: '当前学期' }, selection_token: 'receipt',
       results: [{ id: 'teacher', name: '教师甲' }] })
     let rejectCreate!: (error: unknown) => void
@@ -197,7 +186,6 @@ describe('Add view (React)', () => {
     ['target forbidden', { response: { data: { detail: { error: { code: 'EXTERNAL_TARGET_FORBIDDEN' } } } } }],
     ['unauthorized', { response: { status: 401, data: {} } }],
   ])('hides protected prior results after access is revoked: %s', async (_name, denial) => {
-    await enableExternal()
     mockApi.searchExternal
       .mockResolvedValueOnce({ session: { id: 'term', name: '当前学期' }, selection_token: 'old-receipt',
         results: [{ id: 'teacher', name: '受保护教师结果' }] })
@@ -214,7 +202,6 @@ describe('Add view (React)', () => {
   })
 
   it('retries department loading without replacing a newer search receipt session', async () => {
-    await enableExternal()
     let resolveDepartments!: (result: unknown) => void
     let schoolLookup: (() => void) | undefined
     mockApi.getDepartments
@@ -242,13 +229,14 @@ describe('Add view (React)', () => {
   })
 
   it('uses server availability and shows the current term and truncated results', async () => {
-    mockApi.getMe.mockResolvedValue({ public_url: '', external: { search_types: ['admin_class'], create_types: [] } })
     mockApi.searchExternal.mockResolvedValue({
       session: { id: 'term-26', name: '2026秋' }, truncated: true,
       results: [{ id: 'class-1', name: '电气测试班', extra: '2026级' }],
     })
     const user = userEvent.setup()
-    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    renderWithApp(<Add />, { routerEntries: ['/add'], session: {
+      externalAvailability: { search_types: ['admin_class'], create_types: [] },
+    } })
     await user.type(await screen.findByRole('searchbox', { name: '搜索班级' }), '电气')
     expect(await screen.findByText('当前学期：2026秋')).toBeInTheDocument()
     expect(screen.getByText('结果可能不完整，请缩小搜索范围。')).toBeInTheDocument()
@@ -258,14 +246,15 @@ describe('Add view (React)', () => {
   })
 
   it('selects a course before selecting and subscribing to its teaching class', async () => {
-    mockApi.getMe.mockResolvedValue({ external: { search_types: ['course'], create_types: ['course'] } })
     mockApi.searchExternal.mockResolvedValue({ stage: 'courses', session: { id: 'current', name: '当前学期' }, selection_token: 'catalog-token', truncated: false,
       results: [{ id: 'catalog-1', name: '大学物理', extra: 'PHYS1001' }] })
     mockApi.searchTeachingClasses.mockResolvedValue({ stage: 'classes', course: { id: 'catalog-1', name: '大学物理' }, session: { id: 'current', name: '当前学期' }, selection_token: 'class-token', truncated: false,
       results: [{ id: 'class-1', name: '大学物理 01班', extra: '教师甲' }, { id: 'class-2', name: '大学物理 02班', extra: '教师乙' }] })
     mockApi.createSubscription.mockResolvedValue({ id: 'new-course' })
     const user = userEvent.setup()
-    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    renderWithApp(<Add />, { routerEntries: ['/add'], session: {
+      externalAvailability: { search_types: ['course'], create_types: ['course'] },
+    } })
     await user.type(await screen.findByRole('searchbox', { name: '搜索课程' }), '物理')
     const select = await screen.findByRole('button', { name: '选择课程大学物理' })
     select.focus(); await user.keyboard('{Enter}')
@@ -284,7 +273,6 @@ describe('Add view (React)', () => {
   })
 
   it('retains keyboard focus through teaching-class loading, failure, retry and success', async () => {
-    mockApi.getMe.mockResolvedValue({ external: { search_types: ['course'], create_types: ['course'] } })
     mockApi.searchExternal.mockResolvedValue({ session: { id: 'term', name: '当前学期' }, selection_token: 'catalog',
       results: [{ id: 'course', name: '大学物理' }] })
     let rejectLookup!: (error: unknown) => void
@@ -293,7 +281,9 @@ describe('Add view (React)', () => {
       .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectLookup = reject }))
       .mockImplementationOnce(() => new Promise(resolve => { resolveRetry = resolve }))
     const user = userEvent.setup()
-    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    renderWithApp(<Add />, { routerEntries: ['/add'], session: {
+      externalAvailability: { search_types: ['course'], create_types: ['course'] },
+    } })
     await user.type(await screen.findByRole('searchbox', { name: '搜索课程' }), '物理')
     const course = await screen.findByRole('button', { name: '选择课程大学物理' })
     course.focus()
@@ -322,13 +312,13 @@ describe('Add view (React)', () => {
       id: 'original', source_type: 'course', source_version: 1, is_personal: false,
       external_state: 'expired',
     })], count: 1 })
-    mockApi.getMe.mockResolvedValue({ external: { search_types: ['instructor', 'course'], create_types: [] } })
     mockApi.searchExternal.mockResolvedValue({ selection_token: 'catalog', session: { id: 'term', name: '当前学期' }, results: [{ id: 'course', name: '物理' }] })
     mockApi.searchTeachingClasses.mockResolvedValue({ selection_token: 'receipt', session: { id: 'term', name: '当前学期' }, results: [{ id: 'class', name: '物理01班' }] })
     mockApi.reselectTeachingClass.mockResolvedValue({ status: 'queued', run_id: 'run', reused: false })
     const user = userEvent.setup()
     renderWithApp(<><Add /><ReselectionLocation /></>, { routerEntries: ['/add?reselect=original'], session: {
       can: key => key === 'external', quota: () => 0,
+      externalAvailability: { search_types: ['instructor', 'course'], create_types: [] },
     } })
     await user.type(await screen.findByRole('searchbox', { name: '搜索课程' }), '物理')
     expect(screen.queryByText('个人课表')).not.toBeInTheDocument()
@@ -356,7 +346,6 @@ describe('Add view (React)', () => {
     mockApi.getSubscriptions.mockResolvedValue({ subscriptions: override === null ? [] : [mockSubscription({
       id: 'original', source_type: 'course', source_version: 1, is_personal: false, external_state: 'expired', ...override,
     })], count: 1 })
-    await enableExternal()
     renderWithApp(<Add />, { routerEntries: ['/add?reselect=original'] })
     expect(await screen.findByText(_name === 'pending' ? '教学班正在重新同步' : '无法重选此订阅')).toBeInTheDocument()
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
@@ -368,7 +357,6 @@ describe('Add view (React)', () => {
     mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [mockSubscription({ id: 'original', source_type: 'course', source_version: 1, is_personal: false,
       external_state: 'reselecting', sync_status: 'error', sync_error_message: '采集失败',
     })], count: 1 })
-    await enableExternal()
     mockApi.searchExternal.mockResolvedValue({ selection_token: 'catalog', session: { id: 'term', name: '当前学期' }, results: [{ id: 'course', name: '物理' }] })
     mockApi.searchTeachingClasses.mockResolvedValue({ selection_token: 'receipt', session: { id: 'term', name: '当前学期' }, results: [{ id: 'class', name: '物理01班' }] })
     mockApi.reselectTeachingClass.mockRejectedValue({ response: { data: { detail: { error: { code: 'COOLDOWN', message: '请在5分钟后重试' } } } } })
@@ -416,7 +404,6 @@ describe('Add view (React)', () => {
   })
 
   it('guides unbound users to binding before offering a search that would be rejected', async () => {
-    await enableExternal()
     renderWithApp(
       <Add />,
       {
@@ -441,7 +428,6 @@ describe('Add view (React)', () => {
   })
 
   it('uses default setup to retry a missing personal schedule, with a recovery path during maintenance', async () => {
-    await enableExternal()
     const user = userEvent.setup()
     mockApi.ensureDefaultSubscriptions.mockRejectedValueOnce({
       response: { data: { detail: { error: { code: 'PERSONAL_SUBSCRIPTION_MIGRATING', message: '个人课表正在维护，请稍后重试' } } } },
@@ -461,7 +447,6 @@ describe('Add view (React)', () => {
   })
 
   it('applies a full quota only to external creation, never to the automatic personal schedule', async () => {
-    await enableExternal()
     const user = userEvent.setup()
     mockApi.searchExternal.mockResolvedValue({ session: { id: 'term', name: '当前学期' }, selection_token: 'receipt',
       results: [{ id: 'teacher', name: '教师甲' }] })
@@ -485,7 +470,6 @@ describe('Add view (React)', () => {
   })
 
   it('keeps personal schedules available when external subscriptions are not enabled', async () => {
-    await enableExternal()
     mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [mockSubscription()], count: 1 })
     renderWithApp(<Add />, {
       routerEntries: ['/add'],
@@ -498,7 +482,9 @@ describe('Add view (React)', () => {
   })
 
   it('soft-disables the external section by default', async () => {
-    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    renderWithApp(<Add />, { routerEntries: ['/add'], session: {
+      externalAvailability: { search_types: [], create_types: [] },
+    } })
     expect(
       await screen.findByText('暂时无法搜索教师、教室等课表，请稍后再试。'),
     ).toBeInTheDocument()
@@ -507,7 +493,6 @@ describe('Add view (React)', () => {
   })
 
   it('switches source type tabs and loads departments for admin_class', async () => {
-    await enableExternal()
     const user = userEvent.setup()
     renderWithApp(<Add />, { routerEntries: ['/add'] })
     await user.click(await screen.findByRole('tab', { name: '行政班' }))
@@ -518,7 +503,6 @@ describe('Add view (React)', () => {
   })
 
   it('searches, renders results and creates an external subscription with sourceId', async () => {
-    await enableExternal()
     mockApi.searchExternal.mockResolvedValue({
       session: { id: 'term-26', name: '2026秋' }, selection_token: 'selection-1', truncated: false,
       results: [{ id: 'teacher-1', name: '张三', extra: '计算机学院' }],
@@ -549,7 +533,6 @@ describe('Add view (React)', () => {
   })
 
   it('clears a failed search without starting another lookup and restores input focus', async () => {
-    await enableExternal()
     mockApi.searchExternal.mockResolvedValue({ results: [] })
     const user = userEvent.setup()
     renderWithApp(<Add />, { routerEntries: ['/add'] })
@@ -563,7 +546,6 @@ describe('Add view (React)', () => {
   })
 
   it('does not search for keywords shorter than two characters', async () => {
-    await enableExternal()
     const user = userEvent.setup()
     renderWithApp(<Add />, { routerEntries: ['/add'] })
     const input = await screen.findByPlaceholderText('输入教师姓名或工号')
@@ -573,7 +555,6 @@ describe('Add view (React)', () => {
   })
 
   it('marks already-subscribed external results as subscribed', async () => {
-    await enableExternal()
     mockApi.getSubscriptions.mockResolvedValue({
       subscriptions: [
         mockSubscription({ source_type: 'instructor', source_version: 1, source_id: 'teacher-1', is_personal: false }),
@@ -592,7 +573,6 @@ describe('Add view (React)', () => {
   })
 
   it('shows an inline error when the search fails', async () => {
-    await enableExternal()
     mockApi.searchExternal
       .mockRejectedValueOnce({
       response: { data: { detail: { error: { code: 'UPSTREAM_ERROR', message: '搜索失败' } } } },
@@ -611,7 +591,6 @@ describe('Add view (React)', () => {
   })
 
   it('shows the school fallback status until a replacement or current search finishes', async () => {
-    await enableExternal()
     const fallbackMessage = '正在向学校查询，可能需要一点时间。'
     const requests: Array<{
       onSchoolLookup?: () => void
@@ -652,7 +631,6 @@ describe('Add view (React)', () => {
   })
 
   it('discards an in-flight search when the source type changes', async () => {
-    await enableExternal()
     let resolveInstructor!: (result: unknown) => void
     mockApi.searchExternal.mockImplementationOnce(
       () => new Promise((resolve) => { resolveInstructor = resolve }),
@@ -672,7 +650,6 @@ describe('Add view (React)', () => {
   })
 
   it('cancels obsolete lookups across query, type, course, department and unmount transitions', async () => {
-    await enableExternal()
     const user = userEvent.setup()
     const scheduledSearch: Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void; promise: Promise<unknown> }> = []
     const scheduledTeaching: Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void; promise: Promise<unknown> }> = []
@@ -796,7 +773,6 @@ describe('Add view (React)', () => {
   })
 
   it('searches a department filter with the newly selected value', async () => {
-    await enableExternal()
     mockApi.getDepartments.mockResolvedValue({
       departments: [
         {
@@ -852,6 +828,37 @@ describe('Add view (React)', () => {
     expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
   })
 
+  it.each(['success', 'failure'])('ignores a late list %s from before the successful setup retry', async outcome => {
+    let finishOld!: () => void
+    mockApi.ensureDefaultSubscriptions.mockRejectedValueOnce(new Error('maintenance'))
+      .mockResolvedValueOnce({ status: 'existing', subscription_ids: ['sub-1'], run_id: null, dispatch_status: 'none' })
+    mockApi.getSubscriptions.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finishOld = () => outcome === 'success'
+        ? resolve({ subscriptions: [], count: 0 })
+        : reject(new Error('old request'))
+    })).mockResolvedValue({ subscriptions: [mockSubscription()], count: 1 })
+    renderWithApp(<Add />, { routerEntries: ['/add?setup=1'] })
+    await waitFor(() => expect(finishOld).toBeDefined())
+    await userEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeVisible()
+    await act(async () => finishOld())
+    expect(screen.queryByText('订阅状态加载失败')).not.toBeInTheDocument()
+    expect(screen.getByText(/个人课表由系统自动提供/)).toBeVisible()
+    expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
+  })
+
+  it('uses the confirmed session without issuing a second availability request', async () => {
+    const reloadSession = vi.fn()
+    renderWithApp(<Add />, { routerEntries: ['/add'], session: {
+      reloadSession, externalAvailability: { search_types: ['room'], create_types: [] },
+    } })
+    expect(await screen.findByRole('searchbox', { name: '搜索教室' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: '搜索课表' })).toBeVisible()
+    expect(screen.getByText('可搜索此类课表，暂不能订阅。')).toBeVisible()
+    expect(mockApi.getMe).not.toHaveBeenCalled()
+    expect(reloadSession).not.toHaveBeenCalled()
+  })
+
   it('loads existing subscriptions and quota after setup stays on Add', async () => {
     let resolveSetup!: (result: DefaultSubscriptionsResponse) => void
     mockApi.ensureDefaultSubscriptions.mockReturnValueOnce(
@@ -875,16 +882,16 @@ describe('Add view (React)', () => {
   })
 
   it('recovers with retry when reloadSession rejects', async () => {
-    const reloadSession = vi.fn()
-      .mockRejectedValueOnce(new Error('session network'))
-      .mockResolvedValueOnce({})
+    mockApi.getConfig.mockResolvedValue({ public_url: '' })
+    mockApi.getMe.mockRejectedValueOnce(new Error('session network'))
+      .mockResolvedValueOnce({ ...mockMeResponse(), cquBindStatus: 'active' })
     const user = userEvent.setup()
-    renderWithApp(<Add />, { routerEntries: ['/add'], session: { reloadSession } })
+    render(<AppProvider><MemoryRouter initialEntries={['/add']}><Add /></MemoryRouter></AppProvider>)
     expect(await screen.findByText('暂时无法确认登录状态')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试' }))
     expect(await screen.findByRole('link', { name: '重新准备课表' })).toBeInTheDocument()
-    expect(reloadSession).toHaveBeenCalledTimes(2)
+    expect(mockApi.getMe).toHaveBeenCalledTimes(2)
   })
 
   it('blocks duplicate subscriptions and offers retry when the initial list fails', async () => {
@@ -914,6 +921,7 @@ describe('Add view (React)', () => {
     const user = userEvent.setup()
     render(<AppProvider><MemoryRouter initialEntries={['/add']}><Add /></MemoryRouter></AppProvider>)
     await user.type(await screen.findByRole('searchbox', { name: '搜索教师' }), '试点{Enter}')
+    expect(mockApi.getMe).toHaveBeenCalledOnce()
     await user.click(await screen.findByRole('button', { name: '订阅试点教师' }))
     expect(mockApi.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ sourceType: 'instructor', sourceId: 'fixture-teacher', selectionToken: 'fixture-selection' }))
   });

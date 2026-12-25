@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -11,19 +11,27 @@ import { useButtonFeedback } from '@/hooks/useButtonFeedback'
 import { captureScheduleEvent } from '@/lib/posthog'
 import type { LinkFormat } from '@/types/api'
 
-export function useCalendarLinkCopy() {
+export function useCalendarLinkCopy(scope: string | null) {
+  const latest = useRef(0)
   const feedback = useButtonFeedback()
   const [manual, setManual] = useState<{ url: string; trigger: HTMLButtonElement } | null>(null)
 
+  // All rows share one fallback. Closing or switching the owner also expires pending writes.
+  useLayoutEffect(() => {
+    setManual(null)
+    return () => { latest.current++ }
+  }, [scope])
+
   async function copy(trigger: HTMLButtonElement, key: string, url: string, format: LinkFormat) {
-    if (feedback.stateOf(key) === 'loading') return
+    if (scope === null || feedback.stateOf(key) === 'loading') return
+    const request = ++latest.current
     let outcome: 'success' | 'failure'
     try {
       await feedback.run(() => navigator.clipboard.writeText(url), key)
       outcome = 'success'
     } catch {
       outcome = 'failure'
-      if (trigger.isConnected && !trigger.disabled) setManual({ url, trigger })
+      if (request === latest.current && trigger.isConnected && !trigger.disabled) setManual({ url, trigger })
     }
     captureScheduleEvent('schedule_action_finished', {
       actor_type: 'user',

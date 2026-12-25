@@ -97,7 +97,7 @@ export default function ShareLinksDialog({
   })
   const [linkForm, setLinkForm] = useState<LinkFormState>(CLOSED_LINK_FORM)
   const [linkFormError, setLinkFormError] = useState<string | null>(null)
-  const copyFeedback = useCalendarLinkCopy()
+  const copyFeedback = useCalendarLinkCopy(open ? subscription.id : null)
   const nestedTriggerRef = useRef<HTMLButtonElement | null>(null)
   const shareDialogRef = useRef<HTMLDivElement | null>(null)
 
