@@ -35,9 +35,9 @@ test('lifecycle links: edit formats, reopen, rotate and delete through the owner
     const web = await publicRead(shared.token, 'view.json');
     expect(web.status).toBe(200);
     expect(web.text).toContain('合成电路基础');
-    await screen.getByRole('row').filter({ hasText: '合成新标签' }).getByRole('button', '轮换', { exact: true }).click();
-    await screen.getByRole('dialog').filter({ hasText: '确认轮换链接 Token' }).getByRole('button', '轮换', { exact: true }).click();
-    await expect(screen.getByText('已轮换', { exact: true })).toBeVisible();
+    await screen.getByRole('row').filter({ hasText: '合成新标签' }).getByRole('button', '更换链接', { exact: true }).click();
+    await screen.getByRole('dialog').filter({ hasText: '确认更换链接' }).getByRole('button', '更换链接', { exact: true }).click();
+    await expect(screen.getByText('链接已更换，请复制新链接', { exact: true })).toBeVisible();
     snapshot = await control();
     const rotated = snapshot.links.find(link => link.id === shared.id)!;
     expect(rotated.token).not.toBe(shared.token);

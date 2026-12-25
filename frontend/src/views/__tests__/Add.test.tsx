@@ -38,21 +38,14 @@ function ReselectionLocation() {
   return location.pathname === '/dashboard' ? <p role="status">重新同步 {location.state?.reselection?.id} {location.state?.reselection?.runId}</p> : null
 }
 
-async function enableExternal() {
-  const sources = ['instructor', 'room', 'laboratory', 'course', 'admin_class']
-  mockApi.getMe.mockResolvedValue({ public_url: '', external: { search_types: sources, create_types: sources } })
-}
-
 describe('Add view (React)', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    mockApi.getMe.mockResolvedValue({ public_url: '', external: { search_types: [], create_types: [] } })
     mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [], count: 0 })
     mockApi.getDepartments.mockResolvedValue({ departments: [] })
   })
 
   it('submits a search with Enter from the input without repeating the debounce request', async () => {
-    await enableExternal()
     mockApi.searchExternal.mockResolvedValue({ session: { id: 'term', name: '当前学期' }, selection_token: 'receipt',
       results: [{ id: 'teacher', name: '测试教师' }] })
     const user = userEvent.setup()
@@ -73,7 +66,6 @@ describe('Add view (React)', () => {
   })
 
   it('keeps prior results through debounce, failed refresh and retry without accepting an old receipt', async () => {
-    await enableExternal()
     let rejectRefresh!: (error: unknown) => void
     let resolveRetry!: (result: unknown) => void
     mockApi.searchExternal
@@ -95,6 +87,7 @@ describe('Add view (React)', () => {
     await act(async () => rejectRefresh(new Error('刷新失败')))
     expect(await screen.findByRole('button', { name: '重试搜索' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '订阅原教师结果' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '订阅原教师结果' })).toHaveAttribute('aria-describedby', 'external-search-error')
     expect(screen.queryByText('未找到结果')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试搜索' }))
     expect(screen.getByText('原教师结果')).toBeInTheDocument()
@@ -106,7 +99,6 @@ describe('Add view (React)', () => {
   })
 
   it('does not flash an empty state during debounce or accept late results from a replaced query', async () => {
-    await enableExternal()
     let resolveOlder!: (result: unknown) => void
     let resolveNewer!: (result: unknown) => void
     mockApi.searchExternal.mockResolvedValueOnce({ results: [] })
@@ -134,7 +126,6 @@ describe('Add view (React)', () => {
   })
 
   it('locks competing actions during submission and keeps the form through list refresh failure and retry', async () => {
-    await enableExternal()
     mockApi.searchExternal.mockResolvedValue({ session: { id: 'term', name: '当前学期' }, selection_token: 'receipt',
       results: [{ id: 'a', name: '教师甲' }, { id: 'b', name: '教师乙' }] })
     let resolveCreate!: (result: unknown) => void
@@ -151,7 +142,6 @@ describe('Add view (React)', () => {
     await user.type(input, '教师{Enter}')
     await user.click(await screen.findByRole('button', { name: '订阅教师甲' }))
     expect(screen.getByRole('button', { name: '订阅教师乙' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '订阅我的课程' })).toBeDisabled()
     expect(screen.getByRole('tab', { name: '课程' })).toBeDisabled()
     expect(input).toBeDisabled()
     await act(async () => resolveCreate({ id: 'created' }))
@@ -168,24 +158,20 @@ describe('Add view (React)', () => {
     expect(mockApi.createSubscription).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['personal', 'external'] as const)('keeps the current %s submission focusable through loading and failure', async (kind) => {
-    await enableExternal()
+  it('keeps the current external submission focusable through loading and failure', async () => {
     mockApi.searchExternal.mockResolvedValueOnce({ session: { id: 'term', name: '当前学期' }, selection_token: 'receipt',
       results: [{ id: 'teacher', name: '教师甲' }] })
     let rejectCreate!: (error: unknown) => void
     mockApi.createSubscription.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectCreate = reject }))
     const user = userEvent.setup()
     renderWithApp(<Add />, { routerEntries: ['/add'] })
-    if (kind === 'external') {
-      await user.type(await screen.findByRole('searchbox', { name: '搜索教师' }), '教师{Enter}')
-    }
-    const current = await screen.findByRole('button', { name: kind === 'personal' ? '订阅我的全部课表' : '订阅教师甲' })
+    await user.type(await screen.findByRole('searchbox', { name: '搜索教师' }), '教师{Enter}')
+    const current = await screen.findByRole('button', { name: '订阅教师甲' })
     current.focus()
     await user.keyboard('{Enter}')
     expect(current).toHaveAttribute('aria-busy', 'true')
     expect(current).not.toBeDisabled()
     expect(current).toHaveFocus()
-    expect(screen.getByRole('button', { name: '订阅我的课程' })).toBeDisabled()
     await user.keyboard('{Enter}')
     expect(mockApi.createSubscription).toHaveBeenCalledTimes(1)
     await act(async () => rejectCreate(new Error('offline')))
@@ -200,7 +186,6 @@ describe('Add view (React)', () => {
     ['target forbidden', { response: { data: { detail: { error: { code: 'EXTERNAL_TARGET_FORBIDDEN' } } } } }],
     ['unauthorized', { response: { status: 401, data: {} } }],
   ])('hides protected prior results after access is revoked: %s', async (_name, denial) => {
-    await enableExternal()
     mockApi.searchExternal
       .mockResolvedValueOnce({ session: { id: 'term', name: '当前学期' }, selection_token: 'old-receipt',
         results: [{ id: 'teacher', name: '受保护教师结果' }] })
@@ -217,7 +202,6 @@ describe('Add view (React)', () => {
   })
 
   it('retries department loading without replacing a newer search receipt session', async () => {
-    await enableExternal()
     let resolveDepartments!: (result: unknown) => void
     let schoolLookup: (() => void) | undefined
     mockApi.getDepartments
@@ -235,23 +219,24 @@ describe('Add view (React)', () => {
     expect(await screen.findByText('院系列表加载失败，可先直接搜索班级。')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试' }))
     await act(async () => schoolLookup?.())
-    expect(screen.getByText('目录中未找到，正在向学校查询，耗时会比平常稍长。')).toBeInTheDocument()
+    expect(screen.getByText('正在向学校查询，可能需要一点时间。')).toBeInTheDocument()
     await user.type(screen.getByRole('searchbox', { name: '搜索班级' }), '电气{Enter}')
     expect(await screen.findByRole('button', { name: '订阅电气一班' })).toBeEnabled()
     await act(async () => resolveDepartments({ departments: [{ id: 'dept', name: '电气学院' }], session: { id: 'directory-term', name: '目录学期' } }))
-    expect(screen.queryByText('目录中未找到，正在向学校查询，耗时会比平常稍长。')).not.toBeInTheDocument()
+    expect(screen.queryByText('正在向学校查询，可能需要一点时间。')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '订阅电气一班' }))
     expect(mockApi.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ selectionToken: 'receipt', sessionId: 'search-term' }))
   })
 
   it('uses server availability and shows the current term and truncated results', async () => {
-    mockApi.getMe.mockResolvedValue({ public_url: '', external: { search_types: ['admin_class'], create_types: [] } })
     mockApi.searchExternal.mockResolvedValue({
       session: { id: 'term-26', name: '2026秋' }, truncated: true,
       results: [{ id: 'class-1', name: '电气测试班', extra: '2026级' }],
     })
     const user = userEvent.setup()
-    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    renderWithApp(<Add />, { routerEntries: ['/add'], session: {
+      externalAvailability: { search_types: ['admin_class'], create_types: [] },
+    } })
     await user.type(await screen.findByRole('searchbox', { name: '搜索班级' }), '电气')
     expect(await screen.findByText('当前学期：2026秋')).toBeInTheDocument()
     expect(screen.getByText('结果可能不完整，请缩小搜索范围。')).toBeInTheDocument()
@@ -261,14 +246,15 @@ describe('Add view (React)', () => {
   })
 
   it('selects a course before selecting and subscribing to its teaching class', async () => {
-    mockApi.getMe.mockResolvedValue({ external: { search_types: ['course'], create_types: ['course'] } })
     mockApi.searchExternal.mockResolvedValue({ stage: 'courses', session: { id: 'current', name: '当前学期' }, selection_token: 'catalog-token', truncated: false,
       results: [{ id: 'catalog-1', name: '大学物理', extra: 'PHYS1001' }] })
     mockApi.searchTeachingClasses.mockResolvedValue({ stage: 'classes', course: { id: 'catalog-1', name: '大学物理' }, session: { id: 'current', name: '当前学期' }, selection_token: 'class-token', truncated: false,
       results: [{ id: 'class-1', name: '大学物理 01班', extra: '教师甲' }, { id: 'class-2', name: '大学物理 02班', extra: '教师乙' }] })
     mockApi.createSubscription.mockResolvedValue({ id: 'new-course' })
     const user = userEvent.setup()
-    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    renderWithApp(<Add />, { routerEntries: ['/add'], session: {
+      externalAvailability: { search_types: ['course'], create_types: ['course'] },
+    } })
     await user.type(await screen.findByRole('searchbox', { name: '搜索课程' }), '物理')
     const select = await screen.findByRole('button', { name: '选择课程大学物理' })
     select.focus(); await user.keyboard('{Enter}')
@@ -287,7 +273,6 @@ describe('Add view (React)', () => {
   })
 
   it('retains keyboard focus through teaching-class loading, failure, retry and success', async () => {
-    mockApi.getMe.mockResolvedValue({ external: { search_types: ['course'], create_types: ['course'] } })
     mockApi.searchExternal.mockResolvedValue({ session: { id: 'term', name: '当前学期' }, selection_token: 'catalog',
       results: [{ id: 'course', name: '大学物理' }] })
     let rejectLookup!: (error: unknown) => void
@@ -296,7 +281,9 @@ describe('Add view (React)', () => {
       .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectLookup = reject }))
       .mockImplementationOnce(() => new Promise(resolve => { resolveRetry = resolve }))
     const user = userEvent.setup()
-    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    renderWithApp(<Add />, { routerEntries: ['/add'], session: {
+      externalAvailability: { search_types: ['course'], create_types: ['course'] },
+    } })
     await user.type(await screen.findByRole('searchbox', { name: '搜索课程' }), '物理')
     const course = await screen.findByRole('button', { name: '选择课程大学物理' })
     course.focus()
@@ -325,13 +312,13 @@ describe('Add view (React)', () => {
       id: 'original', source_type: 'course', source_version: 1, is_personal: false,
       external_state: 'expired',
     })], count: 1 })
-    mockApi.getMe.mockResolvedValue({ external: { search_types: ['instructor', 'course'], create_types: [] } })
     mockApi.searchExternal.mockResolvedValue({ selection_token: 'catalog', session: { id: 'term', name: '当前学期' }, results: [{ id: 'course', name: '物理' }] })
     mockApi.searchTeachingClasses.mockResolvedValue({ selection_token: 'receipt', session: { id: 'term', name: '当前学期' }, results: [{ id: 'class', name: '物理01班' }] })
     mockApi.reselectTeachingClass.mockResolvedValue({ status: 'queued', run_id: 'run', reused: false })
     const user = userEvent.setup()
     renderWithApp(<><Add /><ReselectionLocation /></>, { routerEntries: ['/add?reselect=original'], session: {
       can: key => key === 'external', quota: () => 0,
+      externalAvailability: { search_types: ['instructor', 'course'], create_types: [] },
     } })
     await user.type(await screen.findByRole('searchbox', { name: '搜索课程' }), '物理')
     expect(screen.queryByText('个人课表')).not.toBeInTheDocument()
@@ -359,7 +346,6 @@ describe('Add view (React)', () => {
     mockApi.getSubscriptions.mockResolvedValue({ subscriptions: override === null ? [] : [mockSubscription({
       id: 'original', source_type: 'course', source_version: 1, is_personal: false, external_state: 'expired', ...override,
     })], count: 1 })
-    await enableExternal()
     renderWithApp(<Add />, { routerEntries: ['/add?reselect=original'] })
     expect(await screen.findByText(_name === 'pending' ? '教学班正在重新同步' : '无法重选此订阅')).toBeInTheDocument()
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
@@ -371,7 +357,6 @@ describe('Add view (React)', () => {
     mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [mockSubscription({ id: 'original', source_type: 'course', source_version: 1, is_personal: false,
       external_state: 'reselecting', sync_status: 'error', sync_error_message: '采集失败',
     })], count: 1 })
-    await enableExternal()
     mockApi.searchExternal.mockResolvedValue({ selection_token: 'catalog', session: { id: 'term', name: '当前学期' }, results: [{ id: 'course', name: '物理' }] })
     mockApi.searchTeachingClasses.mockResolvedValue({ selection_token: 'receipt', session: { id: 'term', name: '当前学期' }, results: [{ id: 'class', name: '物理01班' }] })
     mockApi.reselectTeachingClass.mockRejectedValue({ response: { data: { detail: { error: { code: 'COOLDOWN', message: '请在5分钟后重试' } } } } })
@@ -380,39 +365,58 @@ describe('Add view (React)', () => {
     await user.type(await screen.findByRole('searchbox', { name: '搜索课程' }), '物理')
     await user.click(await screen.findByRole('button', { name: '选择课程物理' }))
     await user.click(await screen.findByRole('button', { name: '重选物理01班' }))
-    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith('请在5分钟后重试'))
-    expect(screen.getByText(/所选内容已保留，可重试提交/)).toHaveTextContent('请在5分钟后重试')
+    expect(await screen.findByText(/所选内容已保留，可重试提交/)).toHaveTextContent('请在5分钟后重试')
+    expect(mockToast.error).not.toHaveBeenCalled()
     expect(screen.getByText(/原订阅和全部链接地址保持不变/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重选物理01班' })).toBeInTheDocument()
     expect(mockApi.ensureDefaultSubscriptions).not.toHaveBeenCalled()
   })
 
-  it('renders personal subscription options', async () => {
+  it('summarizes automatic personal subscriptions without offering manual creation', async () => {
+    const subscriptions = (['personal_all', 'personal_courses', 'personal_exams'] as const)
+      .map(source_type => mockSubscription({ id: source_type, source_type }))
+    mockApi.getSubscriptions.mockResolvedValue({ subscriptions, count: 3 })
     renderWithApp(<Add />, { routerEntries: ['/add'] })
-    expect(await screen.findByRole('button', { name: '订阅我的全部课表' })).toBeEnabled()
-    expect(screen.getByText('我的全部课表')).toBeInTheDocument()
-    expect(screen.getByText('我的课程')).toBeInTheDocument()
-    expect(screen.getByText('我的考试')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '我的订阅' })).toHaveAttribute('href', '/dashboard')
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
+    expect(screen.queryByText(/我的全部课表|我的课程|我的考试/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /订阅我的/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看我的订阅' })).toHaveAttribute('href', '/dashboard')
+    expect(mockApi.createSubscription).not.toHaveBeenCalled()
+    expect(mockApi.ensureDefaultSubscriptions).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['error', '个人课表同步失败'],
+    ['queued', '个人课表正在同步'],
+    ['running', '个人课表正在同步'],
+  ] as const)('shows the actual %s status and a way back to manage the subscription', async (sync_status, message) => {
+    mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [mockSubscription({ sync_status })], count: 1 })
+    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    expect(await screen.findByText(new RegExp(message))).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看我的订阅' })).toHaveAttribute('href', '/dashboard')
+    expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
   })
 
   it('shows guidance instead of personal options when sync is unavailable', async () => {
     renderWithApp(<Add />, { routerEntries: ['/add'], session: { can: () => false } })
-    expect(await screen.findByText(/个人课表订阅需要开通/)).toBeInTheDocument()
+    expect(await screen.findByText(/个人课表需要日历同步权限/)).toBeInTheDocument()
     expect(screen.queryByText('我的全部课表')).not.toBeInTheDocument()
   })
 
-  it('shows the binding prompt when the account is known-unbound', async () => {
+  it('guides unbound users to binding before offering a search that would be rejected', async () => {
     renderWithApp(
       <Add />,
       {
         routerEntries: ['/add'],
-        session: { cquBindStatus: 'unbound', isCquUnbound: true },
+        session: { cquBindStatus: 'unbound', isCquUnbound: true, isCquBound: false },
       },
     )
     const link = await screen.findByRole('link', { name: '绑定重庆大学统一认证账号' })
     expect(screen.getByText(/尚未绑定重庆大学统一认证账号/)).toBeInTheDocument()
     expect(link.getAttribute('href')).toContain('auth.cqu.moe/cqu/bind')
+    expect(await screen.findByText(/绑定后可搜索教师、教室等课表/)).toBeVisible()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    expect(mockApi.searchExternal).not.toHaveBeenCalled()
     expect(screen.queryByText('我的全部课表')).not.toBeInTheDocument()
   })
 
@@ -423,28 +427,33 @@ describe('Add view (React)', () => {
     expect(screen.queryByText('我的全部课表')).not.toBeInTheDocument()
   })
 
-  it('creates a personal subscription without sourceId and toasts success', async () => {
-    mockApi.createSubscription.mockResolvedValue({ id: 'p-new' })
+  it('uses default setup to retry a missing personal schedule, with a recovery path during maintenance', async () => {
     const user = userEvent.setup()
+    mockApi.ensureDefaultSubscriptions.mockRejectedValueOnce({
+      response: { data: { detail: { error: { code: 'PERSONAL_SUBSCRIPTION_MIGRATING', message: '个人课表正在维护，请稍后重试' } } } },
+    }).mockResolvedValueOnce({ status: 'existing', subscription_ids: [], run_id: null, dispatch_status: 'none' })
     renderWithApp(<Add />, { routerEntries: ['/add'] })
-    await user.click(await screen.findByRole('button', { name: '订阅我的全部课表' }))
-    await waitFor(() =>
-      expect(mockApi.createSubscription).toHaveBeenCalledWith({
-        sourceType: 'personal_all',
-        sourceName: '我的全部课表',
-        isPersonal: true,
-      }),
-    )
-    expect(mockApi.createSubscription.mock.calls[0][0]).not.toHaveProperty('sourceId')
-    expect(mockToast.success).toHaveBeenCalledWith('已订阅「我的全部课表」')
-    await waitFor(() => expect(mockApi.getSubscriptions).toHaveBeenCalledWith(true))
+    const retry = await screen.findByRole('link', { name: '重新准备课表' })
+    expect(retry).toHaveAttribute('href', '/add?setup=1')
+    await user.click(retry)
+    expect(await screen.findByText('个人课表正在维护，请稍后重试')).toBeInTheDocument()
+    expect(await screen.findByRole('searchbox', { name: '搜索教师' })).toBeEnabled()
+    expect(screen.queryByText(/个人课表由系统自动提供/)).not.toBeInTheDocument()
+    mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [mockSubscription()], count: 1 })
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
+    expect(mockApi.ensureDefaultSubscriptions).toHaveBeenCalledTimes(2)
+    expect(mockApi.createSubscription).not.toHaveBeenCalled()
   })
 
-  it('disables subscribe buttons and explains the limit when at sub_limit', async () => {
+  it('applies a full quota only to external creation, never to the automatic personal schedule', async () => {
+    const user = userEvent.setup()
+    mockApi.searchExternal.mockResolvedValue({ session: { id: 'term', name: '当前学期' }, selection_token: 'receipt',
+      results: [{ id: 'teacher', name: '教师甲' }] })
     const fiveSubs = Array.from({ length: 5 }, (_, i) =>
       mockSubscription({ id: `sub-${i}`, source_type: 'course', source_version: 1, source_id: `c${i}`, is_personal: false }),
     )
-    mockApi.getSubscriptions.mockResolvedValue({ subscriptions: fiveSubs, count: 5 })
+    mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [...fiveSubs, mockSubscription()], count: 6 })
     renderWithApp(
       <Add />,
       {
@@ -452,23 +461,38 @@ describe('Add view (React)', () => {
         session: { quota: (key) => (key === 'sub_limit' ? 5 : null) },
       },
     )
-    const button = await screen.findByRole('button', { name: '订阅我的全部课表' })
-    expect(button).toBeDisabled()
-    expect(await screen.findByText('已达订阅上限，请先删除不需要的订阅')).toBeInTheDocument()
+    await user.type(await screen.findByRole('searchbox', { name: '搜索教师' }), '教师{Enter}')
+    expect(await screen.findByRole('button', { name: '订阅教师甲' })).toBeDisabled()
+    expect(screen.getByText(/外部订阅已满/)).toBeVisible()
+    expect(screen.getByRole('button', { name: '订阅教师甲' })).toHaveAccessibleDescription(/外部订阅已满/)
+    expect(screen.getByText(/个人课表由系统自动提供/)).toBeVisible()
+    expect(screen.queryByText(/已达订阅上限/)).not.toBeInTheDocument()
+  })
+
+  it('keeps personal schedules available when external subscriptions are not enabled', async () => {
+    mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [mockSubscription()], count: 1 })
+    renderWithApp(<Add />, {
+      routerEntries: ['/add'],
+      session: { can: flag => flag !== 'external', quota: () => 0 },
+    })
+    expect(await screen.findByText('当前账号尚未开通外部订阅。')).toBeVisible()
+    expect(screen.getByText(/个人课表由系统自动提供/)).toBeVisible()
+    expect(screen.queryByText(/外部订阅已满|没有外部订阅额度/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
   })
 
   it('soft-disables the external section by default', async () => {
-    renderWithApp(<Add />, { routerEntries: ['/add'] })
-    expect(await screen.findByText('暂不可用')).toBeInTheDocument()
+    renderWithApp(<Add />, { routerEntries: ['/add'], session: {
+      externalAvailability: { search_types: [], create_types: [] },
+    } })
     expect(
-      screen.getByText('外部订阅（教师、教室、课程、行政班等）功能暂不可用。'),
+      await screen.findByText('暂时无法搜索教师、教室等课表，请稍后再试。'),
     ).toBeInTheDocument()
     expect(screen.queryByPlaceholderText(/输入/)).not.toBeInTheDocument()
     expect(mockApi.searchExternal).not.toHaveBeenCalled()
   })
 
   it('switches source type tabs and loads departments for admin_class', async () => {
-    await enableExternal()
     const user = userEvent.setup()
     renderWithApp(<Add />, { routerEntries: ['/add'] })
     await user.click(await screen.findByRole('tab', { name: '行政班' }))
@@ -479,7 +503,6 @@ describe('Add view (React)', () => {
   })
 
   it('searches, renders results and creates an external subscription with sourceId', async () => {
-    await enableExternal()
     mockApi.searchExternal.mockResolvedValue({
       session: { id: 'term-26', name: '2026秋' }, selection_token: 'selection-1', truncated: false,
       results: [{ id: 'teacher-1', name: '张三', extra: '计算机学院' }],
@@ -509,8 +532,20 @@ describe('Add view (React)', () => {
     expect(mockToast.success).toHaveBeenCalledWith('已订阅「张三」')
   })
 
+  it('clears a failed search without starting another lookup and restores input focus', async () => {
+    mockApi.searchExternal.mockResolvedValue({ results: [] })
+    const user = userEvent.setup()
+    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    const input = await screen.findByRole('searchbox', { name: '搜索教师' })
+    await user.type(input, '无匹配{Enter}')
+    await user.click(await screen.findByRole('button', { name: '清空搜索' }))
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('')
+    expect(screen.queryByText('未找到结果')).not.toBeInTheDocument()
+    expect(mockApi.searchExternal).toHaveBeenCalledOnce()
+  })
+
   it('does not search for keywords shorter than two characters', async () => {
-    await enableExternal()
     const user = userEvent.setup()
     renderWithApp(<Add />, { routerEntries: ['/add'] })
     const input = await screen.findByPlaceholderText('输入教师姓名或工号')
@@ -520,7 +555,6 @@ describe('Add view (React)', () => {
   })
 
   it('marks already-subscribed external results as subscribed', async () => {
-    await enableExternal()
     mockApi.getSubscriptions.mockResolvedValue({
       subscriptions: [
         mockSubscription({ source_type: 'instructor', source_version: 1, source_id: 'teacher-1', is_personal: false }),
@@ -539,7 +573,6 @@ describe('Add view (React)', () => {
   })
 
   it('shows an inline error when the search fails', async () => {
-    await enableExternal()
     mockApi.searchExternal
       .mockRejectedValueOnce({
       response: { data: { detail: { error: { code: 'UPSTREAM_ERROR', message: '搜索失败' } } } },
@@ -558,8 +591,7 @@ describe('Add view (React)', () => {
   })
 
   it('shows the school fallback status until a replacement or current search finishes', async () => {
-    await enableExternal()
-    const fallbackMessage = '目录中未找到，正在向学校查询，耗时会比平常稍长。'
+    const fallbackMessage = '正在向学校查询，可能需要一点时间。'
     const requests: Array<{
       onSchoolLookup?: () => void
       reject: (error: unknown) => void
@@ -599,7 +631,6 @@ describe('Add view (React)', () => {
   })
 
   it('discards an in-flight search when the source type changes', async () => {
-    await enableExternal()
     let resolveInstructor!: (result: unknown) => void
     mockApi.searchExternal.mockImplementationOnce(
       () => new Promise((resolve) => { resolveInstructor = resolve }),
@@ -619,7 +650,6 @@ describe('Add view (React)', () => {
   })
 
   it('cancels obsolete lookups across query, type, course, department and unmount transitions', async () => {
-    await enableExternal()
     const user = userEvent.setup()
     const scheduledSearch: Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void; promise: Promise<unknown> }> = []
     const scheduledTeaching: Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void; promise: Promise<unknown> }> = []
@@ -743,7 +773,6 @@ describe('Add view (React)', () => {
   })
 
   it('searches a department filter with the newly selected value', async () => {
-    await enableExternal()
     mockApi.getDepartments.mockResolvedValue({
       departments: [
         {
@@ -796,7 +825,38 @@ describe('Add view (React)', () => {
     expect(await screen.findByText('准备失败')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试' }))
     await waitFor(() => expect(mockApi.ensureDefaultSubscriptions).toHaveBeenCalledTimes(2))
-    expect(await screen.findByRole('button', { name: '已订阅' })).toBeDisabled()
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
+  })
+
+  it.each(['success', 'failure'])('ignores a late list %s from before the successful setup retry', async outcome => {
+    let finishOld!: () => void
+    mockApi.ensureDefaultSubscriptions.mockRejectedValueOnce(new Error('maintenance'))
+      .mockResolvedValueOnce({ status: 'existing', subscription_ids: ['sub-1'], run_id: null, dispatch_status: 'none' })
+    mockApi.getSubscriptions.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finishOld = () => outcome === 'success'
+        ? resolve({ subscriptions: [], count: 0 })
+        : reject(new Error('old request'))
+    })).mockResolvedValue({ subscriptions: [mockSubscription()], count: 1 })
+    renderWithApp(<Add />, { routerEntries: ['/add?setup=1'] })
+    await waitFor(() => expect(finishOld).toBeDefined())
+    await userEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeVisible()
+    await act(async () => finishOld())
+    expect(screen.queryByText('订阅状态加载失败')).not.toBeInTheDocument()
+    expect(screen.getByText(/个人课表由系统自动提供/)).toBeVisible()
+    expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
+  })
+
+  it('uses the confirmed session without issuing a second availability request', async () => {
+    const reloadSession = vi.fn()
+    renderWithApp(<Add />, { routerEntries: ['/add'], session: {
+      reloadSession, externalAvailability: { search_types: ['room'], create_types: [] },
+    } })
+    expect(await screen.findByRole('searchbox', { name: '搜索教室' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: '搜索课表' })).toBeVisible()
+    expect(screen.getByText('可搜索此类课表，暂不能订阅。')).toBeVisible()
+    expect(mockApi.getMe).not.toHaveBeenCalled()
+    expect(reloadSession).not.toHaveBeenCalled()
   })
 
   it('loads existing subscriptions and quota after setup stays on Add', async () => {
@@ -816,22 +876,22 @@ describe('Add view (React)', () => {
     await act(async () => resolveSetup({
       status: 'existing', subscription_ids: ['sub-1'], run_id: null, dispatch_status: 'none',
     }))
-    expect(await screen.findByRole('button', { name: '已订阅' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '订阅我的课程' })).toBeEnabled()
-    expect(screen.queryByText('已达订阅上限，请先删除不需要的订阅')).not.toBeInTheDocument()
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/外部订阅已满/)).not.toBeInTheDocument()
   })
 
   it('recovers with retry when reloadSession rejects', async () => {
-    const reloadSession = vi.fn()
-      .mockRejectedValueOnce(new Error('session network'))
-      .mockResolvedValueOnce({})
+    mockApi.getConfig.mockResolvedValue({ public_url: '' })
+    mockApi.getMe.mockRejectedValueOnce(new Error('session network'))
+      .mockResolvedValueOnce({ ...mockMeResponse(), cquBindStatus: 'active' })
     const user = userEvent.setup()
-    renderWithApp(<Add />, { routerEntries: ['/add'], session: { reloadSession } })
+    render(<AppProvider><MemoryRouter initialEntries={['/add']}><Add /></MemoryRouter></AppProvider>)
     expect(await screen.findByText('暂时无法确认登录状态')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '订阅我的全部课表' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试' }))
-    expect(await screen.findByRole('button', { name: '订阅我的全部课表' })).toBeEnabled()
-    expect(reloadSession).toHaveBeenCalledTimes(2)
+    expect(await screen.findByRole('link', { name: '重新准备课表' })).toBeInTheDocument()
+    expect(mockApi.getMe).toHaveBeenCalledTimes(2)
   })
 
   it('blocks duplicate subscriptions and offers retry when the initial list fails', async () => {
@@ -845,9 +905,9 @@ describe('Add view (React)', () => {
     renderWithApp(<Add />, { routerEntries: ['/add'] })
     expect(await screen.findByText('订阅状态加载失败')).toBeInTheDocument()
     expect(screen.getByText(/为避免重复添加/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '订阅我的全部课表' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试' }))
-    expect(await screen.findByRole('button', { name: '已订阅' })).toBeDisabled()
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
   })
 
   it('pilot UI searches and creates using authenticated availability while public config is closed', async () => {
@@ -861,6 +921,7 @@ describe('Add view (React)', () => {
     const user = userEvent.setup()
     render(<AppProvider><MemoryRouter initialEntries={['/add']}><Add /></MemoryRouter></AppProvider>)
     await user.type(await screen.findByRole('searchbox', { name: '搜索教师' }), '试点{Enter}')
+    expect(mockApi.getMe).toHaveBeenCalledOnce()
     await user.click(await screen.findByRole('button', { name: '订阅试点教师' }))
     expect(mockApi.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ sourceType: 'instructor', sourceId: 'fixture-teacher', selectionToken: 'fixture-selection' }))
   });

@@ -16,6 +16,7 @@
 }
 
 .cal-detail-row {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -23,6 +24,7 @@
 }
 
 .cal-detail-row svg {
+  flex-shrink: 0;
   width: 1rem;
   height: 1rem;
   color: var(--muted-foreground);
@@ -50,7 +52,7 @@
 
 .cal-event-location {
   font-size: var(--text-xs);
-  opacity: 0.6;
+  color: var(--foreground);
   margin-top: var(--space-1);
   font-weight: 400;
 }

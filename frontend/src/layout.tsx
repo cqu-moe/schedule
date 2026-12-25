@@ -26,10 +26,12 @@ import {
   Monitor,
   Moon,
   Plus,
+  Search,
   Sun,
   UserRound,
 } from 'lucide-react'
 import { useSession } from '@/providers/app'
+import { externalAccess } from '@/lib/subscription-access'
 import { AUTH_BASE_URL, authLoginUrl, signedOutUrl } from '@/config/auth'
 import { captureSchedulePageview, syncPostHogReplay } from '@/lib/posthog'
 import './layout.css'
@@ -113,7 +115,9 @@ function AppearanceMenu() {
 }
 
 export default function Layout({ children }: { children?: ReactNode }) {
-  const { isAuthenticated, sessionPending, sessionError, reloadSession } = useSession()
+  const session = useSession()
+  const { isAuthenticated, sessionPending, sessionError, reloadSession } = session
+  const external = externalAccess(session, session.quota('sub_limit') === 0)
   const location = useLocation()
   const navigation = useNavigation()
   const matches = useMatches()
@@ -185,15 +189,15 @@ export default function Layout({ children }: { children?: ReactNode }) {
             <CalendarDays size={16} aria-hidden="true" />
             我的订阅
           </NavLink>
-          <NavLink to="/add">
-            <Plus size={16} aria-hidden="true" />
-            添加订阅
-          </NavLink>
+          {(external === 'create' || external === 'search') && <NavLink to="/add">
+            {external === 'create' ? <Plus size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
+            {external === 'create' ? '添加订阅' : '搜索课表'}
+          </NavLink>}
         </>
       )}
       <NavLink to="/api-docs">
         <BookOpen size={16} aria-hidden="true" />
-        使用与 API
+        使用指南
       </NavLink>
     </>
   )
@@ -206,7 +210,7 @@ export default function Layout({ children }: { children?: ReactNode }) {
     } else if (sessionError === 'unavailable') {
       page = <>
         <PageHeader title={matchingPath === '/add' ? '添加新订阅' : '我的订阅'} />
-        <PageState state="error" title="暂时无法确认登录状态" description="请重试本次请求。"
+        <PageState state="error" title="暂时无法确认登录状态" description="请检查网络连接后重试。"
           action={<Button variant="outline" onClick={() => void reloadSession().catch(() => {})}>重试</Button>} />
       </>
     }
@@ -242,7 +246,7 @@ export default function Layout({ children }: { children?: ReactNode }) {
           <header className="landing-header">
             {brand}
             <nav className="landing-utilities" aria-label="主导航">
-              <Button asChild variant="ghost" size="sm"><a href="#how">如何使用</a></Button>
+              <Button asChild variant="ghost" size="sm"><a href="#how">三步订阅</a></Button>
               <Button asChild variant="ghost" size="sm">
                 <Link to={isAuthenticated ? '/dashboard' : '/api-docs'}>
                   {isAuthenticated ? '我的订阅' : '使用指南'}

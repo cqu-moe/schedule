@@ -127,7 +127,7 @@ describe('Calendar silent refresh', () => {
     mockApi.getViewData.mockRejectedValueOnce(new Error('Network Error'))
     await advance(6 * HOUR)
     expect(screen.getByText('旧教室 D1234')).toBeInTheDocument()
-    expect(screen.queryByText('加载课表数据失败')).not.toBeInTheDocument()
+    expect(screen.queryByText('课表加载失败')).not.toBeInTheDocument()
     fireEvent(window, new Event('online'))
     fireEvent(document, new Event('visibilitychange'))
     expect(mockApi.getViewData).toHaveBeenCalledTimes(2)

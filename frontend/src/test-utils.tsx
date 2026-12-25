@@ -78,8 +78,8 @@ export function mockSubscription(
 export const defaultMockSession: AppContextValue = {
   sessionPending: false,
   externalAvailability: {
-    search_types: ['admin_class', 'instructor', 'room', 'laboratory', 'course'],
-    create_types: ['admin_class', 'instructor', 'room', 'laboratory', 'course'],
+    search_types: ['instructor', 'room', 'laboratory', 'course', 'admin_class'],
+    create_types: ['instructor', 'room', 'laboratory', 'course', 'admin_class'],
   },
   user: {
     id: 'u1',
@@ -118,7 +118,11 @@ export function renderWithApp(
   ui: ReactElement,
   { session, routerEntries = ['/'], ...options }: RenderWithAppOptions = {},
 ) {
-  const value: AppContextValue = { ...defaultMockSession, ...session }
+  const value: AppContextValue = {
+    ...defaultMockSession,
+    ...session,
+    can: session?.can ?? (flag => Boolean(value.caps?.[flag])),
+  }
   return render(ui, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <AppContext.Provider value={value}>

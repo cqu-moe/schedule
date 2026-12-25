@@ -1,5 +1,5 @@
-import { ACTIVE_SYNC_RUN_WINDOW_MS, MANUAL_REFRESH_COOLDOWN_MS } from '../../../shared/sync'
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { MANUAL_REFRESH_COOLDOWN_MS } from '../../../shared/sync'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import {
   ActionButton,
@@ -23,6 +23,7 @@ import {
 } from '@cqu-moe/ui'
 import {
   CalendarDays,
+  ChevronDown,
   Copy,
   BookOpen,
   Plus,
@@ -41,7 +42,11 @@ import SyncActionButton from '@/components/SyncActionButton'
 import QrcodeModal from '@/components/QrcodeModal'
 import ShareLinksDialog from '@/components/ShareLinksDialog'
 import { DashboardMetaSkeleton, LoadingRegion, SubscriptionListSkeleton } from '@/components/LoadingSkeletons'
-import { useButtonFeedback, type ButtonState } from '@/hooks/useButtonFeedback'
+import { useCalendarLinkCopy } from '@/hooks/useCalendarLinkCopy'
+import { useButtonFeedback } from '@/hooks/useButtonFeedback'
+import { useSyncPolling, type SubscriptionsData } from '@/hooks/useSyncPolling'
+import { bindingHint, emptySubscriptionMessage, subscriptionAccess } from '@/lib/subscription-access'
+import { externalSyncBlock, syncAction, type SyncAction } from '@/lib/sync-action'
 import { usePersonalSetup } from '@/hooks/usePersonalSetup'
 import { defaultLink, deriveSubscriptionQuota } from '@/hooks/useSubscriptions'
 import { deriveFirstSyncPhase } from '@/lib/first-sync-state'
@@ -50,9 +55,7 @@ import { SOURCE_TYPE_LABELS } from '@/lib/sourceLabels'
 import { useSession } from '@/providers/app'
 import type {
   CalendarLink,
-  ExternalSourceType,
   CalendarCaps,
-  PersonalSetupSummary,
   Subscription,
   SubscriptionList,
 } from '@/types/api'
@@ -69,12 +72,6 @@ const DOWNLOAD_LABELS = {
   csv: 'CSV',
 } as const
 
-const POLL_INTERVAL = 3000
-const RATE_LIMIT_POLL_INTERVAL = 5000
-const RATE_LIMIT_BACKOFF_WINDOW = 60_000
-const POLL_TIMEOUT = 30_000
-const POLL_ACTIVE_TIMEOUT = 15 * 60_000
-
 function formatDate(isoString: string): string {
   return new Date(isoString).toLocaleString('zh-CN', {
     year: 'numeric',
@@ -86,38 +83,25 @@ function formatDate(isoString: string): string {
   })
 }
 
-function cooldownLabel(seconds: number): string {
-  return `${Math.ceil(seconds / 60)} 分钟后可同步`
+function formatInterval(minutes: number) {
+  return minutes % 60 === 0 ? `${minutes / 60} 小时` : `${minutes} 分钟`
 }
 
-function externalSyncIntervalLabel(caps: CalendarCaps | null): string {
-  if (!caps) return '外部自动同步状态未知'
-  if (!caps.external) return '外部自动同步需先开通外部订阅'
-  if (caps.external_sync_interval === undefined) return '外部自动同步未授予'
-  if (caps.external_sync_interval === 0) return '外部自动同步已关闭'
-  return `外部自动同步每 ${caps.external_sync_interval} 分钟`
+function externalSyncIntervalLabel(caps: CalendarCaps): string {
+  if (caps.external_sync_interval === undefined) return '未开通自动同步'
+  if (caps.external_sync_interval === 0) return '自动同步已关闭'
+  return `每 ${formatInterval(caps.external_sync_interval)}自动同步`
 }
 
 function externalManualRefreshLabel(
-  caps: CalendarCaps | null,
+  caps: CalendarCaps,
   remaining: number | null | undefined,
 ): string {
-  if (!caps) return '外部手动刷新状态未知'
-  if (!caps.external) return '外部手动刷新需先开通外部订阅'
-  if (caps.external_manual_refresh === undefined) return '外部手动刷新未授予'
-  if (caps.external_manual_refresh === 0) return '外部手动刷新已关闭'
-  if (remaining === undefined) return '外部手动刷新剩余未知'
-  if (remaining === null) return '外部手动刷新剩余无限'
-  return `外部手动刷新剩余 ${remaining} 次`
-}
-
-function isRateLimitError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'response' in error &&
-    (error as { response?: { status?: number } }).response?.status === 429
-  )
+  if (caps.external_manual_refresh === undefined) return '未开通手动同步'
+  if (caps.external_manual_refresh === 0) return '手动同步已关闭'
+  if (remaining === undefined) return '剩余次数未知'
+  if (remaining === null) return '手动同步不限次数'
+  return `今日还可同步 ${remaining} 次`
 }
 
 function captureAction(
@@ -134,28 +118,10 @@ function captureAction(
   })
 }
 
-/**
- * Tracks the exact backend run returned by POST /syncs. Keeping the run id
- * prevents an older queue delivery from being mistaken for this refresh.
- */
-interface PendingRefresh {
-  runId: string | null
-  oldSyncedAt: string | null
-  startedAt: number
-  unconfirmedSince: number | null
-  runningSince: number | null
-  failureSince: number | null
-}
-
 interface EnrichedSub {
   sub: Subscription
   defaultLink: CalendarLink | undefined
-}
-
-interface SubscriptionsData {
-  subscriptions: Subscription[]
-  personalSetup: PersonalSetupSummary | null
-  manualRemaining?: number | null
+  action: SyncAction
 }
 
 export default function Dashboard() {
@@ -222,208 +188,13 @@ export default function Dashboard() {
   const [firstSyncDismissed, setFirstSyncDismissed] = useState(false)
   const [cooldownClock, setCooldownClock] = useState(() => Date.now())
 
-  // Mutable sync-tracking records; forceRender re-renders after mutations.
-  const pendingRefreshRef = useRef<Record<string, PendingRefresh>>({})
-  const localSyncErrorsRef = useRef<Record<string, string>>({})
-  const localCooldownUntilRef = useRef<Record<string, number>>({})
-  const [, forceRender] = useReducer((x: number) => x + 1, 0)
-
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pollingActiveRef = useRef(false)
-  const rateLimitedUntilRef = useRef(0)
-  const setupDispatchPromiseRef = useRef<Promise<void> | null>(null)
   const returnLoadPromiseRef = useRef<Promise<void> | null>(null)
 
-  const refreshFeedback = useButtonFeedback()
+  const { pending, errors, trackRefresh, trackCurrentActiveRuns, stopPolling, resumePolling } =
+    useSyncPolling(dataRef, loadSubscriptions)
+  const localCooldownUntilRef = useRef<Record<string, number>>({})
   const syncFeedback = useButtonFeedback()
-  const copyFeedback = useButtonFeedback()
-
-  // ── Polling ─────────────────────────────────────────────────────────────────
-
-  function stopPolling() {
-    pollingActiveRef.current = false
-    rateLimitedUntilRef.current = 0
-    if (pollTimerRef.current) {
-      clearTimeout(pollTimerRef.current)
-      pollTimerRef.current = null
-    }
-  }
-
-  function scheduleNextPoll(delay?: number) {
-    if (!pollingActiveRef.current || pollTimerRef.current) return
-    const nextDelay =
-      delay ?? (Date.now() < rateLimitedUntilRef.current ? RATE_LIMIT_POLL_INTERVAL : POLL_INTERVAL)
-    pollTimerRef.current = setTimeout(runSyncPoll, nextDelay)
-  }
-
-  function recoverPendingSetupDispatch(): Promise<void> {
-    const setup = dataRef.current.personalSetup
-    if (
-      setup?.status !== 'created' ||
-      (setup.dispatch_status !== 'pending' && setup.dispatch_status !== 'sending')
-    ) {
-      return Promise.resolve()
-    }
-    if (setupDispatchPromiseRef.current) return setupDispatchPromiseRef.current
-
-    const request = (async () => {
-      try {
-        await api.ensureDefaultSubscriptions()
-      } catch (error) {
-        if (isRateLimitError(error)) {
-          rateLimitedUntilRef.current = Math.max(
-            rateLimitedUntilRef.current,
-            Date.now() + RATE_LIMIT_BACKOFF_WINDOW,
-          )
-        }
-      }
-    })()
-    setupDispatchPromiseRef.current = request
-    const clear = () => {
-      if (setupDispatchPromiseRef.current === request) setupDispatchPromiseRef.current = null
-    }
-    void request.then(clear, clear)
-    return request
-  }
-
-  /** Fail selected pending refreshes so no subscription stays "同步中" forever. */
-  function failPendingRefreshes(message: string, ids = Object.keys(pendingRefreshRef.current)) {
-    for (const id of ids) {
-      localSyncErrorsRef.current[id] = message
-      delete pendingRefreshRef.current[id]
-    }
-    if (ids.length > 0) toast.error(message)
-    forceRender()
-  }
-
-  async function runSyncPoll() {
-    pollTimerRef.current = null
-    try {
-      await recoverPendingSetupDispatch()
-      await loadSubscriptions(true)
-    } catch (error) {
-      if (pollingActiveRef.current) {
-        const rateLimited = isRateLimitError(error)
-        if (rateLimited) {
-          rateLimitedUntilRef.current = Math.max(
-            rateLimitedUntilRef.current,
-            Date.now() + RATE_LIMIT_BACKOFF_WINDOW,
-          )
-        }
-        const now = Date.now()
-        const timedOutIds: string[] = []
-        for (const [id, pending] of Object.entries(pendingRefreshRef.current)) {
-          pending.failureSince ??= now
-          if (
-            now - pending.failureSince >= POLL_ACTIVE_TIMEOUT ||
-            (pending.unconfirmedSince !== null && now - pending.unconfirmedSince >= POLL_TIMEOUT)
-          ) {
-            timedOutIds.push(id)
-          }
-        }
-        failPendingRefreshes('同步超时，请稍后重试', timedOutIds)
-        if (Object.keys(pendingRefreshRef.current).length === 0) stopPolling()
-        else scheduleNextPoll(rateLimited ? undefined : RATE_LIMIT_POLL_INTERVAL)
-      }
-      return
-    }
-
-    if (!pollingActiveRef.current) return
-    reconcilePendingRefreshes()
-  }
-
-  function reconcilePendingRefreshes() {
-    const now = Date.now()
-    const timedOutIds: string[] = []
-
-    for (const [id, pending] of Object.entries(pendingRefreshRef.current)) {
-      pending.failureSince = null
-      const sub = dataRef.current.subscriptions.find((s) => s.id === id)
-      if (!sub) {
-        delete pendingRefreshRef.current[id]
-        continue
-      }
-      const isSameRun = !pending.runId || sub.sync_run_id === pending.runId
-      if (isSameRun && sub.sync_status === 'error') {
-        const message = sub.sync_error_message || '同步失败，请稍后重试'
-        localSyncErrorsRef.current[id] = message
-        toast.error(message)
-        delete pendingRefreshRef.current[id]
-        continue
-      }
-      const legacyTimestampChanged = !pending.runId && sub.last_synced_at !== pending.oldSyncedAt
-      if ((isSameRun && sub.sync_status === 'success') || legacyTimestampChanged) {
-        delete localSyncErrorsRef.current[id]
-        toast.success('同步完成')
-        delete pendingRefreshRef.current[id]
-        continue
-      }
-
-      if (isSameRun && sub.sync_status === 'queued') {
-        pending.unconfirmedSince = null
-        pending.runningSince = null
-        const requestedAt = Date.parse(sub.sync_requested_at ?? '')
-        const queuedSince =
-          Number.isFinite(requestedAt) && requestedAt <= now ? requestedAt : pending.startedAt
-        if (now - queuedSince >= ACTIVE_SYNC_RUN_WINDOW_MS) timedOutIds.push(id)
-        continue
-      }
-      if (isSameRun && sub.sync_status === 'running') {
-        pending.unconfirmedSince = null
-        const startedAt = Date.parse(sub.sync_started_at ?? '')
-        if (Number.isFinite(startedAt) && startedAt <= now) pending.runningSince = startedAt
-        else pending.runningSince ??= now
-        if (now - pending.runningSince >= POLL_ACTIVE_TIMEOUT) timedOutIds.push(id)
-        continue
-      }
-
-      pending.unconfirmedSince ??= now
-      if (now - pending.unconfirmedSince >= POLL_TIMEOUT) timedOutIds.push(id)
-    }
-
-    failPendingRefreshes('同步超时，请稍后重试', timedOutIds)
-
-    if (Object.keys(pendingRefreshRef.current).length === 0) stopPolling()
-    else scheduleNextPoll()
-    forceRender()
-  }
-
-  function startSyncPolling() {
-    if (pollingActiveRef.current) return
-    pollingActiveRef.current = true
-    rateLimitedUntilRef.current = 0
-    scheduleNextPoll()
-  }
-
-  /** Track sub ids as pending-refresh, capturing current last_synced_at values. */
-  function trackRefresh(runs: Array<{ id: string; runId: string | null }>) {
-    const startedAt = Date.now()
-    for (const { id, runId } of runs) {
-      const sub = dataRef.current.subscriptions.find((s) => s.id === id)
-      delete localSyncErrorsRef.current[id]
-      pendingRefreshRef.current[id] = {
-        runId,
-        oldSyncedAt: sub?.last_synced_at ?? null,
-        startedAt,
-        unconfirmedSince: null,
-        runningSince: null,
-        failureSince: null,
-      }
-    }
-    forceRender()
-    startSyncPolling()
-  }
-
-  function trackCurrentActiveRuns() {
-    const activeRuns = dataRef.current.subscriptions
-      .filter(
-        (sub) =>
-          (sub.sync_status === 'queued' || sub.sync_status === 'running') &&
-          !(sub.id in pendingRefreshRef.current),
-      )
-      .map((sub) => ({ id: sub.id, runId: sub.sync_run_id }))
-    if (activeRuns.length > 0) trackRefresh(activeRuns)
-  }
+  const copyFeedback = useCalendarLinkCopy(shareOpen ? null : 'dashboard')
 
   // ── First-sync notice ───────────────────────────────────────────────────────
 
@@ -461,15 +232,21 @@ export default function Dashboard() {
   const count = subscriptions.length
   const { atLimit, atShareLimit, creationCount, shareLinkCount } =
     deriveSubscriptionQuota(subscriptions, session.quota)
+  const externalLimitReached = atLimit && session.can('external') && session.isCquBound
+  const externalLimitMessage = creationCount ? '已达外部订阅上限' : '当前账号没有外部订阅额度'
   const personalSubs = subscriptions.filter((s) => s.is_personal)
-  const canManualRefresh = session.quota('manual_refresh') !== 0
+  const access = subscriptionAccess(session, personalSubs.length > 0, atLimit)
+  const canPrepare = access.canPrepare && !preparing && !preparationError && !loadError
+  const binding = bindingHint(session.cquBindStatus)
+  const manualBlock = binding ?? (!session.can('sync') || session.quota('manual_refresh') === 0
+    ? '手动同步未开通' : null)
+  const personalInterval = session.caps?.sync_interval
   const externalManualRemaining = data.manualRemaining
-  const externalManualGrant = session.caps?.external_manual_refresh
   const canChangeNotification = session.can('change_notification')
 
   const firstSyncTargetIds =
     data.personalSetup?.status === 'created' ? data.personalSetup.subscription_ids : []
-  const pendingIds = new Set(Object.keys(pendingRefreshRef.current))
+  const pendingIds = new Set(Object.keys(pending))
   const hasUnfinishedFirstSync =
     firstSyncTargetIds.length > 0 &&
     subscriptions.some((sub) => firstSyncTargetIds.includes(sub.id) && !sub.last_synced_at)
@@ -478,11 +255,11 @@ export default function Dashboard() {
     subscriptions,
     targetIds: firstSyncTargetIds,
     pendingIds,
-    localErrors: localSyncErrorsRef.current,
+    localErrors: errors,
     preparing,
     preparationError,
   })
-  const showFirstSyncNotice = !firstSyncDismissed && firstSyncContext && firstSyncPhase !== null
+  const showFirstSyncNotice = Boolean(preparationError) || (!firstSyncDismissed && firstSyncContext)
 
   function isFirstSyncCard(sub: Subscription): boolean {
     return (sub.source_version === 1 && !sub.last_synced_at) || (firstSyncContext && firstSyncTargetIds.includes(sub.id))
@@ -500,11 +277,7 @@ export default function Dashboard() {
     return Math.max(0, Math.ceil((until - cooldownClock) / 1000))
   }
 
-  function isRefreshCoolingDown(sub: Subscription): boolean {
-    return refreshCooldownSeconds(sub) > 0
-  }
-
-  const hasActiveCooldown = subscriptions.some(isRefreshCoolingDown)
+  const hasActiveCooldown = subscriptions.some(sub => refreshCooldownSeconds(sub) > 0)
   useEffect(() => {
     if (!hasActiveCooldown) return
     let timer: number | undefined
@@ -522,49 +295,18 @@ export default function Dashboard() {
     }
   }, [hasActiveCooldown])
 
-  function isNewExternal(sub: Subscription): boolean {
-    return !sub.is_personal && sub.source_version === 1
-  }
-
-  function canRefreshSub(sub: Subscription): boolean {
-    if (sub.is_personal) return canManualRefresh
-    if (!isNewExternal(sub)) return false
-    return session.can('external') &&
-      session.externalAvailability.create_types.includes(sub.source_type as ExternalSourceType) &&
-      externalManualGrant !== undefined &&
-      externalManualGrant !== 0 &&
-      sub.is_active &&
-      sub.external_state === 'active' &&
-      externalManualRemaining !== undefined &&
-      externalManualRemaining !== 0
-  }
-
-  function refreshIdleLabel(sub: Subscription): string {
-    if (refreshCooldownSeconds(sub) > 0) return cooldownLabel(refreshCooldownSeconds(sub))
-    if (sub.is_personal) return '同步'
-    if (!isNewExternal(sub)) return '暂不可用'
-    if (!session.can('external')) return '外部订阅未开通'
-    if (!session.externalAvailability.create_types.includes(sub.source_type as ExternalSourceType)) return '暂不可用'
-    if (externalManualGrant === undefined) return '外部手动刷新未授予'
-    if (externalManualGrant === 0) return '外部手动刷新已关闭'
-    if (!sub.is_active || sub.external_state !== 'active') return '暂不可用'
-    if (externalManualRemaining === undefined) return '外部手动刷新剩余未知'
-    if (externalManualRemaining === 0) return '今日额度已用完'
-    return '同步'
-  }
-
   function isSubSyncing(sub: Subscription): boolean {
     return (
-      sub.id in pendingRefreshRef.current ||
-      (!localSyncErrorsRef.current[sub.id] &&
+      sub.id in pending ||
+      (!errors[sub.id] &&
         (sub.sync_status === 'queued' || sub.sync_status === 'running'))
     )
   }
 
   function syncErrorMessage(sub: Subscription): string | null {
-    if (sub.id in pendingRefreshRef.current) return null
+    if (sub.id in pending) return null
     return (
-      localSyncErrorsRef.current[sub.id] ??
+      errors[sub.id] ??
       (sub.sync_status === 'error' ? sub.sync_error_message : null)
     )
   }
@@ -577,45 +319,25 @@ export default function Dashboard() {
       : '同步中…'
   }
 
-  function refreshButtonState(sub: Subscription): ButtonState {
-    if (syncErrorMessage(sub)) return 'error'
-    if (isSubSyncing(sub)) return 'loading'
-    return refreshFeedback.stateOf(sub.id)
-  }
-
-  const syncAllCooldownSeconds = personalSubs.reduce(
-    (remaining, sub) => Math.max(remaining, refreshCooldownSeconds(sub)),
-    0,
-  )
-
-  const syncAllButtonState: ButtonState = (() => {
-    if (personalSubs.some(isSubSyncing)) return 'loading'
-    if (firstSyncContext && firstSyncPhase === 'error') return syncFeedback.stateOf()
-    if (personalSubs.some((sub) => Boolean(syncErrorMessage(sub)))) return 'error'
-    return syncFeedback.stateOf()
-  })()
-
-  const firstSyncRetryDisabled = preparationError
-    ? preparing
-    : !canManualRefresh ||
-      syncAllCooldownSeconds > 0 ||
-      firstSyncTargetIds.some((id) => id in pendingRefreshRef.current)
-
-  const firstSyncRetryHint = preparationError
-    ? preparing
-      ? '正在重试'
-      : ''
-    : !canManualRefresh
-      ? '今日手动刷新次数已达上限'
-      : syncAllCooldownSeconds > 0
-        ? cooldownLabel(syncAllCooldownSeconds)
-        : firstSyncTargetIds.some((id) => id in pendingRefreshRef.current)
-          ? '同步正在进行'
-          : ''
+  // All three personal views target the same backend operation and cooldown.
+  const personalAction = syncAction({
+    blocked: manualBlock ?? (!personalSubs.length ? '个人课表暂未就绪' : null),
+    cooldownSeconds: Math.max(0, ...personalSubs.map(refreshCooldownSeconds)),
+    syncing: personalSubs.some(isSubSyncing),
+    failed: personalSubs.some(sub => Boolean(syncErrorMessage(sub))),
+    feedback: syncFeedback.stateOf(),
+  })
 
   const enrichedSubs: EnrichedSub[] = subscriptions.map((sub) => ({
     sub,
     defaultLink: defaultLink(sub),
+    action: sub.is_personal ? personalAction : syncAction({
+      blocked: externalSyncBlock(session, sub, externalManualRemaining),
+      cooldownSeconds: refreshCooldownSeconds(sub),
+      syncing: isSubSyncing(sub),
+      failed: Boolean(syncErrorMessage(sub)),
+      feedback: syncFeedback.stateOf(sub.id),
+    }),
   }))
 
   // Store-derived so the reference updates after load() replaces objects.
@@ -649,18 +371,10 @@ export default function Dashboard() {
     dialogTriggerRef.current = null
   }
 
-  async function handleCopyIcs(item: EnrichedSub) {
+  function handleCopyIcs(trigger: HTMLButtonElement, item: EnrichedSub) {
     if (!item.defaultLink || firstSyncLinkUnavailable(item.sub)) return
     const url = buildLinkUrl(session.publicUrl, item.defaultLink.token, 'ics')
-    try {
-      await copyFeedback.run(async () => {
-        await navigator.clipboard.writeText(url)
-      }, item.sub.id)
-      captureAction('copy_calendar_link', 'success', { format: 'ics' })
-    } catch {
-      captureAction('copy_calendar_link', 'failure', { format: 'ics' })
-      toast.error('复制失败，请手动复制链接')
-    }
+    void copyFeedback.copy(trigger, item.sub.id, url, 'ics')
   }
 
   function openQrModal(item: EnrichedSub) {
@@ -674,32 +388,32 @@ export default function Dashboard() {
     captureAction('show_calendar_qr_code', 'success', { format: 'ics' })
   }
 
-  async function handleRefreshSub(sid: string) {
-    const sub = dataRef.current.subscriptions.find((item) => item.id === sid)
-    if (!sub) return
+  async function handleSync(item?: EnrichedSub) {
+    const action = item?.action ?? personalAction
+    if (action.disabled) return
+    const externalId = item && !item.sub.is_personal ? item.sub.id : undefined
     try {
-      await refreshFeedback.run(async () => {
-        const result = sub.is_personal
-          ? await api.refreshPersonalSubscription()
-          : await api.refreshSubscription(sid)
-        toast.success('已加入刷新队列')
-        if (isNewExternal(sub) && result.manual_remaining !== undefined) {
+      await syncFeedback.run(async () => {
+        const result = externalId
+          ? await api.refreshSubscription(externalId)
+          : await api.refreshPersonalSubscription()
+        if (externalId && result.manual_remaining !== undefined) {
           const next = { ...dataRef.current, manualRemaining: result.manual_remaining }
           dataRef.current = next
           setData(next)
         }
         const affectedIds = result.affected_subscription_ids?.length
           ? result.affected_subscription_ids
-          : [sid]
+          : externalId ? [externalId] : personalSubs.map(sub => sub.id)
         const cooldownUntil =
           Date.parse(result.cooldown_until ?? '') || Date.now() + MANUAL_REFRESH_COOLDOWN_MS
         for (const id of affectedIds) localCooldownUntilRef.current[id] = cooldownUntil
-        forceRender()
         trackRefresh(affectedIds.map((id) => ({ id, runId: result.run_id })))
-      }, sid)
+        if (!externalId) await loadSubscriptions(true).catch(() => {})
+      }, externalId)
     } catch (error) {
-      toast.error(parseApiError(error, '刷新失败'))
-      if (isNewExternal(sub)) await loadSubscriptions(true).catch(() => {})
+      toast.error(parseApiError(error, '同步失败'))
+      if (externalId) await loadSubscriptions(true).catch(() => {})
     }
   }
 
@@ -722,27 +436,6 @@ export default function Dashboard() {
     }
   }
 
-  async function handleSyncAll() {
-    const subsNow = dataRef.current.subscriptions.filter((s) => s.is_personal)
-    if (subsNow.length === 0) return
-    try {
-      await syncFeedback.run(async () => {
-        const result = await api.refreshPersonalSubscription()
-        const affectedIds = result.affected_subscription_ids?.length
-          ? result.affected_subscription_ids
-          : subsNow.map((sub) => sub.id)
-        const cooldownUntil =
-          Date.parse(result.cooldown_until ?? '') || Date.now() + MANUAL_REFRESH_COOLDOWN_MS
-        for (const id of affectedIds) localCooldownUntilRef.current[id] = cooldownUntil
-        forceRender()
-        trackRefresh(affectedIds.map((id) => ({ id, runId: result.run_id })))
-        await loadSubscriptions(true).catch(() => {})
-      })
-    } catch (error) {
-      toast.error(parseApiError(error, '同步失败'))
-    }
-  }
-
   async function retryFirstSync() {
     if (preparationError) {
       await beginPersonalSetup()
@@ -750,7 +443,7 @@ export default function Dashboard() {
       trackCurrentActiveRuns()
       return
     }
-    await handleSyncAll()
+    await handleSync()
   }
 
   async function toggleNotification() {
@@ -788,16 +481,7 @@ export default function Dashboard() {
     const request = (async () => {
       await session.reloadSession()
       await loadSubscriptions(true)
-      for (const sub of dataRef.current.subscriptions) {
-        if (
-          !(sub.id in pendingRefreshRef.current) &&
-          (sub.sync_status === 'success' || sub.sync_status === 'error')
-        ) {
-          delete localSyncErrorsRef.current[sub.id]
-        }
-      }
-      trackCurrentActiveRuns()
-      reconcilePendingRefreshes()
+      resumePolling()
     })()
     returnLoadPromiseRef.current = request
     const clear = () => {
@@ -875,71 +559,74 @@ export default function Dashboard() {
     <>
       <PageHeader
         title="我的订阅"
-        description="管理课程与考试订阅，让日历跟上你的安排。"
         actions={
           <div className="dash-header-actions">
-            <SyncActionButton
-              state={syncAllButtonState}
+            {(initialLoading || personalSubs.length > 0) && <SyncActionButton
+              state={personalAction.state}
               labels={{
-                idle: syncAllCooldownSeconds > 0
-                  ? cooldownLabel(syncAllCooldownSeconds)
-                  : '同步个人课表',
+                idle: initialLoading ? '同步个人课表' : personalAction.hint ?? '同步个人课表',
                 loading: '同步中…',
                 success: '已同步',
                 error: '同步失败，重试',
               }}
-              disabled={
-                initialLoading || personalSubs.length === 0 ||
-                !canManualRefresh ||
-                syncAllCooldownSeconds > 0
-              }
-              onClick={() => void handleSyncAll()}
-            />
-            {initialLoading ? <Button disabled><Plus aria-hidden="true" />添加订阅</Button> : atLimit ? (
-              <Button variant="outline" size="default" disabled title="已达外部订阅上限">
-                添加订阅
-              </Button>
-            ) : (
+              disabled={initialLoading || personalAction.disabled}
+              onClick={() => void handleSync()}
+            />}
+            {initialLoading ? <Button disabled><Plus aria-hidden="true" />添加订阅</Button> : access.canSearch && (
               <Button asChild size="default">
-                <Link to="/add">
-                  <Plus aria-hidden="true" />
-                  添加订阅
+                <Link to="/add" aria-describedby={externalLimitReached && !loadError ? 'external-limit' : undefined}>
+                  {access.external === 'create' && <Plus aria-hidden="true" />}
+                  {access.external === 'create' ? '添加订阅' : '搜索课表'}
                 </Link>
               </Button>
             )}
+            {canPrepare && count > 0 && <Button asChild variant="outline">
+              <Link to="/add?setup=1">重新准备课表</Link>
+            </Button>}
           </div>
         }
       />
 
-      {initialLoading ? <DashboardMetaSkeleton /> : <div className="dash-meta">
-        <p className="dash-count">
-          {loading
-            ? '正在读取订阅'
-            : loadError
-              ? '订阅状态暂不可用'
-              : `${count} 个订阅`}
-        </p>
-        {!loading && !loadError && <p className="dash-sync-status">
-          外部订阅额度 {creationCount} / {session.quota('sub_limit') ?? '无限'}
-        </p>}
-        <p className={session.can('sync') ? 'dash-sync-status is-on' : 'dash-sync-status'}>
-          <span className="dash-status-dot" aria-hidden="true" />
-          {session.can('sync') ? '自动同步已开启' : '自动同步未开通'}
-        </p>
-        <p className={session.can('external') ? 'dash-sync-status is-on' : 'dash-sync-status'}>
-          <span className="dash-status-dot" aria-hidden="true" />
-          {session.can('external') ? '外部订阅已开通' : '外部订阅未开通'}
-        </p>
-        <p className="dash-sync-status">
-          <span className="dash-status-dot" aria-hidden="true" />
-          {externalSyncIntervalLabel(session.caps)}
-        </p>
-        <p className="dash-sync-status">
-          <span className="dash-status-dot" aria-hidden="true" />
-          {externalManualRefreshLabel(session.caps, externalManualRemaining)}
-        </p>
-        {atLimit && <p className="dash-limit-note">已达外部订阅上限</p>}
-      </div>}
+      {initialLoading ? <DashboardMetaSkeleton /> : !loadError && (
+        <div className="dash-meta">
+          <details>
+            <summary className="dash-summary">
+              <span className="dash-count">{count} 个订阅</span>
+              <span className="dash-summary-label">
+                同步与额度 <ChevronDown size={16} aria-hidden="true" />
+              </span>
+              {!session.can('sync') && <span className="dash-limit-note">自动同步未开通</span>}
+              {externalLimitReached && <span className="dash-limit-note" id="external-limit">{externalLimitMessage}</span>}
+            </summary>
+            <div className="dash-details">
+              <div>
+                <h2>个人课表</h2>
+                <p>{session.can('sync') ? binding ?? '自动同步已开启' : '请联系管理员开通日历同步权限。'}</p>
+                {!binding && session.can('sync') && personalInterval != null && personalInterval > 0 && (
+                  <p>同步间隔约 {formatInterval(Math.max(15, personalInterval))}</p>
+                )}
+                {!manualBlock && personalSubs.length > 1 && <p>课程和考试一起同步，无需逐个操作。</p>}
+              </div>
+              <div>
+                <h2>外部订阅</h2>
+                {session.caps?.external ? (
+                  <>
+                    <p>外部订阅额度 {creationCount} / {session.quota('sub_limit') ?? '无限'}</p>
+                    {binding ? <p>{binding}</p> : <>
+                      <p>{externalSyncIntervalLabel(session.caps)}</p>
+                      <p>{externalManualRefreshLabel(session.caps, externalManualRemaining)}</p>
+                    </>}
+                  </>
+                ) : <p>外部订阅未开通</p>}
+              </div>
+            </div>
+          </details>
+          <Link className="dash-guide" to="/api-docs#subscribe">
+            <BookOpen size={16} aria-hidden="true" />
+            订阅指南
+          </Link>
+        </div>
+      )}
 
       {initialLoading ? (
         <SubscriptionListSkeleton />
@@ -947,7 +634,7 @@ export default function Dashboard() {
         <PageState
           state="error"
           title="暂时无法加载订阅"
-          description="请重试；问题持续时请稍后再试。"
+          description="请检查网络连接，再重新加载订阅列表。"
           action={
             <Button variant="outline" onClick={() => void reloadAfterError()}>
               重新加载
@@ -961,8 +648,8 @@ export default function Dashboard() {
               phase={firstSyncPhase}
               preparationFailed={Boolean(preparationError)}
               errorMessage={preparationError ?? ''}
-              retryDisabled={firstSyncRetryDisabled}
-              retryHint={firstSyncRetryHint}
+              retryDisabled={preparationError ? preparing : personalAction.disabled}
+              retryHint={preparationError ? '正在重试' : personalAction.hint ?? ''}
               onRetry={() => void retryFirstSync()}
               onDismiss={dismissFirstSync}
             />
@@ -996,20 +683,17 @@ export default function Dashboard() {
             </div>
           )}
 
-          <div className="dash-section-heading">
-            <h2>课表订阅</h2>
-            <Link to="/api-docs#subscribe">
-              <BookOpen size={16} aria-hidden="true" />
-              如何订阅到日历
-            </Link>
-          </div>
+          <h2 className="sr-only">课表订阅</h2>
           <ul className="dash-list" aria-label="课表订阅">
-            {enrichedSubs.map(({ sub, defaultLink: link }) => (
-              <li className={sub.source_version === 1 ? 'dash-card dash-external-card' : 'dash-card'} key={sub.id}>
+            {enrichedSubs.map(item => {
+              const { sub, defaultLink: link, action } = item
+              return <li className={sub.source_version === 1 ? 'dash-card dash-external-card' : 'dash-card'} key={sub.id}>
                 <div className="dash-card-info">
                   <div className="dash-card-title">
                     <CalendarDays size={20} aria-hidden="true" />
-                    <span className="dash-badge">{SOURCE_TYPE_LABELS[sub.source_type] ?? sub.source_type}</span>
+                    {(!sub.is_personal || !sub.source_name.includes(SOURCE_TYPE_LABELS[sub.source_type])) && (
+                      <span className="dash-badge">{SOURCE_TYPE_LABELS[sub.source_type] ?? sub.source_type}</span>
+                    )}
                     <h3 className="dash-card-name">{sub.source_name}</h3>
                   </div>
                   <div className="dash-card-sub">
@@ -1066,15 +750,15 @@ export default function Dashboard() {
                         </Button>
                       )}
                     <SyncActionButton
-                      state={refreshButtonState(sub)}
+                      state={action.state}
                       labels={{
-                        idle: refreshIdleLabel(sub),
+                        idle: action.hint ?? '同步',
                         loading: '同步中',
                         success: '已刷新',
-                        error: isFirstSyncCard(sub) ? '重试同步' : '失败',
+                        error: '重试同步',
                       }}
-                      disabled={!canRefreshSub(sub) || isRefreshCoolingDown(sub)}
-                      onClick={() => void handleRefreshSub(sub.id)}
+                      disabled={action.disabled}
+                      onClick={() => void handleSync(item)}
                     />
                   </div>
                   {link && (
@@ -1107,6 +791,7 @@ export default function Dashboard() {
                       <ActionButton
                         variant="outline"
                         idleIcon={Copy}
+                        title={`复制日历订阅链接：${sub.source_name}`}
                         state={copyFeedback.stateOf(sub.id)}
                         labels={{
                           idle: '复制链接',
@@ -1116,7 +801,7 @@ export default function Dashboard() {
                         }}
                         disabled={firstSyncLinkUnavailable(sub)}
                         aria-describedby={sub.source_version === 1 && firstSyncLinkUnavailable(sub) ? `external-links-${sub.id}` : undefined}
-                        onClick={() => void handleCopyIcs({ sub, defaultLink: link })}
+                        onClick={(event) => handleCopyIcs(event.currentTarget, item)}
                       />
                     </div>
                   )}
@@ -1129,7 +814,7 @@ export default function Dashboard() {
                         aria-label={`${sub.source_name}二维码`}
                         disabled={firstSyncLinkUnavailable(sub)}
                         aria-describedby={sub.source_version === 1 && firstSyncLinkUnavailable(sub) ? `external-links-${sub.id}` : undefined}
-                        onClick={() => openQrModal({ sub, defaultLink: link })}
+                        onClick={() => openQrModal(item)}
                       >
                         <QrCode />
                       </Button>
@@ -1195,19 +880,19 @@ export default function Dashboard() {
                   </div>
                 </div>
               </li>
-            ))}
+            })}
           </ul>
 
-          {subscriptions.length === 0 && !preparing && !preparationError && (
+          {subscriptions.length === 0 && !session.isCquUnbound && !preparing && !preparationError && (
             <PageState
               state="empty"
               title="还没有订阅"
-              description="添加课表订阅后，课表会自动同步到你的日历应用。"
-              action={
+              description={emptySubscriptionMessage(access)}
+              action={canPrepare && (
                 <Button asChild variant="outline" size="default">
-                  <Link to="/add">添加新订阅</Link>
+                  <Link to="/add?setup=1">重新准备课表</Link>
                 </Button>
-              }
+              )}
             />
           )}
         </>
@@ -1237,6 +922,7 @@ export default function Dashboard() {
           </div>
         </section>
       )}
+      {copyFeedback.fallback}
       {qrModal.url && (
         <QrcodeModal
           open={qrModal.open}

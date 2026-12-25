@@ -1,13 +1,21 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import api from '@/api'
 import type {
   CalendarLink,
   PersonalSetupSummary,
   Subscription,
+  SubscriptionList,
 } from '@/types/api'
 import { useSession } from '@/providers/app'
 
+interface ListState {
+  status: 'idle' | 'loading' | 'ready' | 'error'
+  data: SubscriptionList | null
+}
+
 export interface SubscriptionsState extends SubscriptionQuotaUsage {
+  status: ListState['status']
+  loaded: boolean
   subscriptions: Subscription[]
   personalSetup: PersonalSetupSummary | null
   count: number
@@ -59,34 +67,36 @@ export function defaultLink(sub: Subscription): CalendarLink | undefined {
 
 export function useSubscriptions(): SubscriptionsState {
   const { quota } = useSession()
-  const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
-  const [personalSetup, setPersonalSetup] = useState<PersonalSetupSummary | null>(null)
-  const [manualRemaining, setManualRemaining] = useState<number | null | undefined>(undefined)
+  const latest = useRef(0)
+  const [{ status, data }, setList] = useState<ListState>({ status: 'idle', data: null })
 
   const load = useCallback(async (noCache = false) => {
-    const data = await api.getSubscriptions(noCache)
-    setSubscriptions(data.subscriptions)
-    setPersonalSetup(data.personal_setup ?? null)
-    setManualRemaining(data.manual_remaining)
+    const request = ++latest.current
+    setList(previous => ({ ...previous, status: 'loading' }))
+    try {
+      const result = await api.getSubscriptions(noCache)
+      if (request === latest.current) setList({ status: 'ready', data: result })
+    } catch {
+      // Retain a confirmed list during refresh failures, but block writes until retry.
+      if (request === latest.current) setList(previous => ({ ...previous, status: 'error' }))
+    }
   }, [])
 
   const reset = useCallback(() => {
-    setSubscriptions([])
-    setPersonalSetup(null)
-    setManualRemaining(undefined)
+    latest.current++
+    setList({ status: 'idle', data: null })
   }, [])
 
-  const count = subscriptions.length
-  const quotaUsage = deriveSubscriptionQuota(subscriptions, quota)
-
+  const subscriptions = data?.subscriptions ?? []
   return {
+    status,
+    loaded: data !== null,
     subscriptions,
-    personalSetup,
-    manualRemaining,
-    count,
-    ...quotaUsage,
+    personalSetup: data?.personal_setup ?? null,
+    manualRemaining: data?.manual_remaining,
+    count: subscriptions.length,
+    ...deriveSubscriptionQuota(subscriptions, quota),
     load,
     reset,
   }
 }
-

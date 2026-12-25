@@ -15,8 +15,8 @@
   margin-bottom: 0;
 }
 
-.docs-card > * + * {
-  margin-top: var(--space-3);
+.docs-content .docs-card > * + * {
+  margin-block-start: var(--space-3);
 }
 
 .docs-card-lead {
@@ -88,7 +88,7 @@
 }
 
 .docs-section-title {
-  margin: var(--space-2) 0 var(--space-3);
+  margin: var(--space-8) 0 var(--space-3);
   font-size: var(--text-base);
   font-weight: 600;
 }
@@ -139,15 +139,43 @@
   font-size: var(--text-sm);
   text-decoration: none;
 }
-.docs-toc a:hover {
-  color: var(--foreground);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+@media (hover: hover) and (pointer: fine) {
+  .docs-toc a:hover,
+  .docs-api summary:hover {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
+.docs-api {
+  margin-top: var(--space-8);
+  border-top: 1px solid var(--border);
+}
+.docs-api summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-4);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.docs-api summary::-webkit-details-marker {
+  display: none;
+}
+.docs-api[open] summary svg {
+  transform: rotate(180deg);
+}
+.docs-card-text,
+.docs-steps p {
+  text-wrap: pretty;
 }
 .docs-guide {
   margin-bottom: var(--space-10);
 }
 .docs-steps {
+  list-style-type: decimal;
   padding-left: var(--space-5);
   margin-block: var(--space-5) var(--space-6);
   display: grid;
@@ -178,9 +206,6 @@
 }
 .docs-content [id] {
   scroll-margin-top: var(--space-8);
-}
-.docs-section-title {
-  margin-top: var(--space-8);
 }
 @media (max-width: 767px) {
   .docs-card {

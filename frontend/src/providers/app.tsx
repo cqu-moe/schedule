@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import api from '@/api'
+import { EXTERNAL_SOURCE_TYPE_LIST } from '../../../shared/subscription'
 import type {
   CalendarCaps,
   ExternalAvailability,
@@ -18,6 +19,12 @@ import type {
 } from '@/types/api'
 import { captureScheduleEvent, syncPostHogIdentity } from '@/lib/posthog'
 import { apiErrorCode } from '@/utils/error'
+
+function normalizeExternalAvailability(external?: ExternalAvailability): ExternalAvailability {
+  const search_types = EXTERNAL_SOURCE_TYPE_LIST.filter(type => external?.search_types?.includes(type))
+  const create_types = search_types.filter(type => external?.create_types?.includes(type))
+  return { search_types, create_types }
+}
 
 interface SessionState {
   externalAvailability: ExternalAvailability
@@ -94,7 +101,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         hasSession.current = true
         syncPostHogIdentity(data.user.id)
         setSession({
-          externalAvailability: data.external ?? EMPTY_SESSION.externalAvailability,
+          externalAvailability: normalizeExternalAvailability(data.external),
           user: data.user,
           caps: data.caps.calendar,
           cquBindStatus: data.cquBindStatus,

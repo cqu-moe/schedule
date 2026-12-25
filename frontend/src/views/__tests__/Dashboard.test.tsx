@@ -191,16 +191,16 @@ describe('Dashboard view (v2)', () => {
     expect(screen.getByText('外部订阅额度 0 / 1')).toBeInTheDocument()
   })
 
-  it('disables the add entry when a genuine new external subscription uses the last slot', async () => {
+  it('keeps only search when a genuine new external subscription uses the last slot', async () => {
     await mountDashboard([
       mockSubscription({ id: 'personal', is_personal: true, source_version: 0 }),
       mockSubscription({ id: 'legacy', source_type: 'instructor', is_personal: false, source_version: 0 }),
       mockSubscription({ id: 'new', source_type: 'course', is_personal: false, source_version: 1, external_state: 'expired' }),
     ], { session: { quota: key => key === 'sub_limit' ? 1 : null } })
-    expect(screen.getByRole('button', { name: '添加订阅' })).toBeDisabled()
+    expect(screen.getByRole('link', { name: '搜索课表' })).toHaveAccessibleDescription('已达外部订阅上限')
     expect(screen.getByText('3 个订阅')).toBeInTheDocument()
     expect(screen.getByText('外部订阅额度 1 / 1')).toBeInTheDocument()
-    expect(screen.getByText('已达外部订阅上限')).toBeInTheDocument()
+    expect(screen.getByText('已达外部订阅上限')).toBeVisible()
     expect(screen.queryByRole('link', { name: '添加订阅' })).not.toBeInTheDocument()
   })
 
@@ -243,9 +243,64 @@ describe('Dashboard view (v2)', () => {
     await mountDashboard([])
     expect(screen.getByText('还没有订阅')).toBeInTheDocument()
     expect(
-      screen.getByText('添加课表订阅后，课表会自动同步到你的日历应用。'),
+      screen.getByText('个人课表暂未就绪，可重新准备课程和考试。'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '添加新订阅' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '添加订阅' })).toHaveAttribute('href', '/add')
+    expect(screen.getByRole('link', { name: '重新准备课表' })).toHaveAttribute('href', '/add?setup=1')
+  })
+
+  it('avoids a second, conflicting add action when the account has zero slots', async () => {
+    await mountDashboard([], { session: { quota: key => key === 'sub_limit' ? 0 : null } })
+    expect(screen.getByRole('link', { name: '搜索课表' })).toHaveAccessibleDescription('当前账号没有外部订阅额度')
+    expect(screen.getByRole('link', { name: '重新准备课表' })).toHaveAttribute('href', '/add?setup=1')
+    expect(screen.queryByRole('link', { name: '添加新订阅' })).not.toBeInTheDocument()
+    expect(screen.queryByText('已达外部订阅上限')).not.toBeInTheDocument()
+  })
+
+  it('does not send an account without either permission to an empty add page', async () => {
+    await mountDashboard([], { session: { can: () => false, caps: mockMeResponse({
+      caps: { sync: false, external: false, sub_limit: 0 },
+    }).caps.calendar, quota: () => 0 } })
+    expect(screen.queryByRole('link', { name: /添加|搜索|准备/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/请联系管理员开通日历同步权限或外部订阅/)).toBeVisible()
+  })
+
+  it('offers search without advertising creation when only search is available', async () => {
+    await mountDashboard([mockSubscription()], { session: {
+      externalAvailability: { search_types: ['room'], create_types: [] },
+    } })
+    expect(screen.getByRole('link', { name: '搜索课表' })).toHaveAttribute('href', '/add')
+    expect(screen.queryByRole('link', { name: '添加订阅' })).not.toBeInTheDocument()
+  })
+
+  it.each(['unbound', 'pending', 'revoked', 'deleting', undefined] as const)(
+    'blocks personal, first-sync and external retries for binding status %s', async cquBindStatus => {
+      const external = mockSubscription({ id: 'external', source_type: 'instructor', source_version: 1,
+        external_state: 'active', is_personal: false })
+      await mountDashboard([...firstSyncTrio('error'), external], {
+        setup: PERSONAL_SETUP, session: { cquBindStatus, isCquBound: false, isCquUnbound: cquBindStatus !== undefined },
+      })
+      expect(screen.queryByText('自动同步已开启')).not.toBeInTheDocument()
+      expect(screen.queryByText(/每 .*自动同步|今日还可同步/)).not.toBeInTheDocument()
+      const retry = screen.getByRole('button', { name: '重试' })
+      expect(retry).toBeDisabled()
+      expect(retry).toHaveAccessibleDescription(/绑定|解绑/)
+      const buttons = screen.getAllByRole('button', { name: /绑定|解绑/ })
+      expect(buttons).toHaveLength(5)
+      for (const button of buttons) {
+        expect(button).toBeDisabled()
+        fireEvent.click(button)
+      }
+      expect(mockApi.refreshPersonalSubscription).not.toHaveBeenCalled()
+      expect(mockApi.refreshSubscription).not.toHaveBeenCalled()
+    },
+  )
+
+  it('uses the effective minimum personal interval', async () => {
+    await mountDashboard([mockSubscription()], { session: {
+      caps: mockMeResponse({ caps: { sync_interval: 5 } }).caps.calendar,
+    } })
+    expect(screen.getByText('同步间隔约 15 分钟')).toBeInTheDocument()
   })
 
   it('shows personal and external entitlement states separately without treating absent rights as failures', async () => {
@@ -259,9 +314,14 @@ describe('Dashboard view (v2)', () => {
       },
     })
     expect(screen.getByText('自动同步已开启')).toBeInTheDocument()
-    expect(screen.getByText('外部订阅已开通')).toBeInTheDocument()
-    expect(screen.getByText('外部自动同步未授予')).toBeInTheDocument()
-    expect(screen.getAllByText('外部手动刷新未授予').length).toBeGreaterThan(0)
+    const summary = screen.getByText('同步与额度')
+    expect(screen.getByText('未开通自动同步')).not.toBeVisible()
+    await userEvent.click(summary)
+    expect(screen.getByText('未开通自动同步')).toBeVisible()
+    await userEvent.click(summary)
+    expect(screen.getByText('未开通自动同步')).not.toBeVisible()
+    expect(screen.getByText('未开通自动同步')).toBeInTheDocument()
+    expect(screen.getAllByText('未开通手动同步').length).toBeGreaterThan(0)
 
     cleanup()
     await mountDashboard([mockSubscription()], {
@@ -274,8 +334,8 @@ describe('Dashboard view (v2)', () => {
       },
       manualRemaining: null,
     })
-    expect(screen.getByText('外部自动同步已关闭')).toBeInTheDocument()
-    expect(screen.getAllByText('外部手动刷新剩余无限').length).toBeGreaterThan(0)
+    expect(screen.getByText('自动同步已关闭')).toBeInTheDocument()
+    expect(screen.getAllByText('手动同步不限次数').length).toBeGreaterThan(0)
 
     cleanup()
     await mountDashboard([mockSubscription()], {
@@ -288,8 +348,8 @@ describe('Dashboard view (v2)', () => {
       },
       manualRemaining: 7,
     })
-    expect(screen.getByText('外部自动同步每 30 分钟')).toBeInTheDocument()
-    expect(screen.getAllByText('外部手动刷新剩余 7 次').length).toBeGreaterThan(0)
+    expect(screen.getByText('每 30 分钟自动同步')).toBeInTheDocument()
+    expect(screen.getAllByText('今日还可同步 7 次').length).toBeGreaterThan(0)
 
     cleanup()
     await mountDashboard([mockSubscription()], {
@@ -298,17 +358,20 @@ describe('Dashboard view (v2)', () => {
           ...mockMeResponse().caps.calendar,
           external: false,
         },
+        quota: key => key === 'sub_limit' ? 0 : null,
       },
     })
-    expect(screen.getByText('外部自动同步需先开通外部订阅')).toBeInTheDocument()
-    expect(screen.getByText('外部手动刷新需先开通外部订阅')).toBeInTheDocument()
+    expect(screen.queryByText(/已达外部订阅上限|没有外部订阅额度/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('同步与额度'))
+    expect(screen.getByText('外部订阅未开通')).toBeVisible()
+    expect(screen.queryByText(/外部订阅额度|今日还可同步/)).not.toBeInTheDocument()
   })
 
   it('shows an error state with retry when the list fails to load', async () => {
     mockApi.getSubscriptions.mockRejectedValue(new Error('network'))
     renderWithApp(<Dashboard />)
     await screen.findByText('暂时无法加载订阅')
-    expect(screen.getByText('订阅状态暂不可用')).toBeInTheDocument()
+    expect(screen.queryByText('同步与额度')).not.toBeInTheDocument()
     expect(screen.queryByText(/外部订阅额度/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重新加载' })).toBeInTheDocument()
 
@@ -359,12 +422,19 @@ describe('Dashboard view (v2)', () => {
     expect(screen.getByRole('link', { name: '查看课表：保留课表行政班' })).toHaveAttribute('href', expect.stringContaining('/view/'))
   })
 
-  it('reports a failed calendar-link copy without exposing its URL', async () => {
+  it('offers manual copying after denial without sending the URL to analytics', async () => {
     vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error('denied'))
     await mountDashboard([mockSubscription({ links: [defaultLink('tok-abc')] })])
     await userEvent.click(screen.getByRole('button', { name: '复制链接' }))
 
-    expect(await screen.findByRole('button', { name: '复制失败' })).toBeInTheDocument()
+    const fallback = await screen.findByRole('dialog', { name: '手动复制链接' })
+    const field = within(fallback).getByRole('textbox', { name: '课表链接' })
+    expect(field).toHaveValue('https://schedule.cqu.moe/api/v2/calendar/tok-abc/calendar.ics')
+    expect(field).toHaveAttribute('readonly')
+    expect(field.closest('[data-sensitive]')).not.toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.getByRole('button', { name: '复制失败' })).toHaveFocus())
+    expect(field).not.toBeInTheDocument()
     const call = vi.mocked(captureScheduleEvent).mock.calls.at(-1)
     expect(call?.[0]).toBe('schedule_action_finished')
     expect(call?.[1]).toMatchObject({
@@ -392,7 +462,7 @@ describe('Dashboard view (v2)', () => {
 
     expect(mockApi.refreshPersonalSubscription).toHaveBeenCalledTimes(1)
     expect(mockApi.refreshSubscription).not.toHaveBeenCalled()
-    expect(mockToast.success).toHaveBeenCalledWith('已加入刷新队列')
+    expect(mockToast.success).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '同步中' })).toBeInTheDocument()
 
     mockApi.getSubscriptions.mockResolvedValue(
@@ -412,6 +482,45 @@ describe('Dashboard view (v2)', () => {
     expect(mockToast.success).toHaveBeenCalledWith('同步完成')
     expect(screen.queryByRole('button', { name: '同步中' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /分钟后可同步/ })).toHaveLength(2)
+  })
+
+  it('announces one outcome for a group of three personal views', async () => {
+    vi.useFakeTimers()
+    mockApi.getSubscriptions.mockResolvedValue(mockList(firstSyncTrio('queued')))
+    renderWithApp(<Dashboard />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    mockApi.getSubscriptions.mockResolvedValue(mockList(firstSyncTrio('success')))
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    expect(mockToast.success).toHaveBeenCalledTimes(1)
+    expect(mockToast.success).toHaveBeenCalledWith('同步完成')
+  })
+
+  it.each([true, false])('counts independent sync runs even with identical errors (personal success %s)', async success => {
+    vi.useFakeTimers()
+    const external = ['a', 'b'].map(id => mockSubscription({
+      id, is_personal: false, source_type: 'room', source_version: 1, external_state: 'active',
+      sync_run_id: id, sync_status: 'running',
+    }))
+    mockApi.getSubscriptions.mockResolvedValue(mockList([...firstSyncTrio('queued'), ...external]))
+    renderWithApp(<Dashboard />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    mockApi.getSubscriptions.mockResolvedValue(mockList([
+      ...firstSyncTrio(success ? 'success' : 'error'),
+      ...external.map(sub => ({ ...sub, sync_status: 'error' as const, sync_error_message: '同步服务暂时不可用' })),
+    ]))
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    expect(mockToast.error).toHaveBeenCalledTimes(1)
+    expect(mockToast.error).toHaveBeenCalledWith(success ? '1 项同步成功，2 项失败' : '3 项同步失败')
+    expect(mockToast.success).not.toHaveBeenCalled()
+  })
+
+  it('treats a pending personal card request as the same action on all three views and the header', async () => {
+    mockApi.refreshPersonalSubscription.mockReturnValueOnce(new Promise(() => {}))
+    await mountDashboard(firstSyncTrio('success'))
+    await userEvent.click(screen.getAllByRole('button', { name: '同步' })[0])
+    expect(screen.getAllByRole('button', { name: /^同步中/ })).toHaveLength(4)
+    expect(screen.queryByRole('button', { name: '同步个人课表' })).not.toBeInTheDocument()
+    expect(mockApi.refreshPersonalSubscription).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the by-id endpoint for an external card sync button', async () => {
@@ -500,7 +609,7 @@ describe('Dashboard view (v2)', () => {
     renderWithApp(<Dashboard />)
     await screen.findAllByText('我的课表')
 
-    expect(screen.getByText('外部手动刷新剩余 0 次')).toBeInTheDocument()
+    expect(screen.getByText('今日还可同步 0 次')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '今日额度已用完' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '同步' }))
     await waitFor(() => expect(mockApi.refreshPersonalSubscription).toHaveBeenCalledOnce())
@@ -517,7 +626,7 @@ describe('Dashboard view (v2)', () => {
     mockApi.getSubscriptions.mockResolvedValue(mockList([external], null, null))
     renderWithApp(<Dashboard />)
     const unlimitedButton = await screen.findByRole('button', { name: '同步' })
-    expect(screen.getAllByText('外部手动刷新剩余无限').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('手动同步不限次数').length).toBeGreaterThan(0)
     expect(unlimitedButton).toBeEnabled()
     unlimitedButton.focus()
     await userEvent.keyboard('{Enter}')
@@ -543,19 +652,19 @@ describe('Dashboard view (v2)', () => {
         remaining: 5,
       },
       {
-        label: '外部手动刷新未授予',
+        label: '未开通手动同步',
         sub: external,
         caps: { ...baseCaps, external_manual_refresh: undefined },
         remaining: 5,
       },
       {
-        label: '外部手动刷新已关闭',
+        label: '手动同步已关闭',
         sub: external,
         caps: { ...baseCaps, external_manual_refresh: 0 },
         remaining: 0,
       },
       {
-        label: '外部手动刷新剩余未知',
+        label: '剩余次数未知',
         sub: external,
         caps: baseCaps,
         remaining: undefined,
@@ -658,6 +767,18 @@ describe('Dashboard view (v2)', () => {
       await mountDashboard(firstSyncTrio('success'), { setup: PERSONAL_SETUP })
       expect(screen.queryByText('课表已同步')).not.toBeInTheDocument()
       expect(mockApi.ensureDefaultSubscriptions).not.toHaveBeenCalled()
+    })
+
+    it('keeps setup recovery separate from manual refresh permission', async () => {
+      const reloadSession = vi.fn().mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce({ ...mockMeResponse(), cquBindStatus: 'active' })
+      await mountDashboard([], {
+        route: '/dashboard?setup=1', session: { reloadSession, quota: () => 0 },
+      })
+      expect(screen.getByText('订阅准备未完成')).toBeVisible()
+      await userEvent.click(screen.getByRole('button', { name: '重试' }))
+      await waitFor(() => expect(mockApi.ensureDefaultSubscriptions).toHaveBeenCalledOnce())
+      expect(mockApi.refreshPersonalSubscription).not.toHaveBeenCalled()
     })
 
     it('retries a finished sync error through the personal group refresh once', async () => {

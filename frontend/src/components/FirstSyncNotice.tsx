@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { Check, CircleAlert, Loader2, X } from 'lucide-react'
 import { Button } from '@cqu-moe/ui'
 import type { FirstSyncPhase } from '@/lib/first-sync-state'
@@ -12,7 +13,7 @@ const TITLES: Record<FirstSyncPhase, string> = {
 const DESCRIPTIONS: Record<FirstSyncPhase, string> = {
   preparing: '',
   syncing: '首次同步可能需要几分钟。',
-  success: '复制订阅链接，添加到你的日历。',
+  success: '课程和考试都需要时，只复制「我的全部课表」的链接即可。',
   error: '订阅已保留，请稍后重试。',
 }
 
@@ -33,6 +34,7 @@ export default function FirstSyncNotice({
   onRetry: () => void
   onDismiss: () => void
 }) {
+  const hintId = useId()
   return (
     <div className="sync-notice" role="status" aria-live="polite">
       <div className="sync-notice-body">
@@ -56,13 +58,16 @@ export default function FirstSyncNotice({
               {errorMessage || (preparationFailed ? '请重试。' : DESCRIPTIONS[phase])}
             </p>
           )}
+          {phase === 'error' && retryDisabled && retryHint && (
+            <p className="sync-notice-desc" id={hintId}>{retryHint}</p>
+          )}
         </div>
         {phase === 'error' && (
           <Button
             variant="outline"
             size="sm"
             disabled={retryDisabled}
-            title={retryHint || undefined}
+            aria-describedby={retryDisabled && retryHint ? hintId : undefined}
             onClick={onRetry}
           >
             重试

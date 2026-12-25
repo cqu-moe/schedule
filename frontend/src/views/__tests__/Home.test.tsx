@@ -17,7 +17,7 @@ describe('Home', () => {
 
     const cta = screen.getByRole('link', { name: '打开我的订阅' })
     expect(cta).toHaveAttribute('href', '/dashboard?setup=1')
-    expect(screen.queryByText(/auth\.cqu\.moe/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/登录 CQU Moe 并绑定/)).not.toBeInTheDocument()
   })
 
   it('starts a local OAuth login with a dashboard return path', () => {
@@ -32,7 +32,7 @@ describe('Home', () => {
     const redirect = new URL(href, window.location.origin).searchParams.get('returnTo')
     expect(redirect).toBe('/dashboard?setup=1')
     expect(
-      screen.getByText('通过 auth.cqu.moe 登录并绑定重庆大学统一认证账号'),
+      screen.getByText('登录 CQU Moe 并绑定重庆大学统一认证账号'),
     ).toBeInTheDocument()
   })
 
@@ -57,7 +57,7 @@ describe('Home', () => {
       )
       expect(screen.getByRole('status')).toHaveTextContent('正在确认登录状态')
       expect(screen.queryByRole('link', { name: /开始使用|打开我的订阅/ })).not.toBeInTheDocument()
-      expect(screen.queryByText(/auth\.cqu\.moe/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/登录 CQU Moe 并绑定/)).not.toBeInTheDocument()
       await act(async () => {
         if (kind === 'authenticated')
           resolveSession({ ...mockMeResponse(), cquBindStatus: 'active' })

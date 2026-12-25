@@ -57,8 +57,8 @@ for (const [name, status, code] of [
   { tags: [`account:${name}`, 'external', ...(name === 'owner' ? ['external-disabled'] : [])] },
   async ({ app, browser, screen }) => {
     await login({ app, browser, screen }, name);
-    if (name === 'owner') await expect(screen.getByText('外部订阅（教师、教室、课程、行政班等）功能暂不可用。', {exact:true})).toBeVisible();
-    if (name === 'no-external') await expect(screen.getByText('外部订阅（教师、教室、课程、行政班等）功能尚未开通。', {exact:true})).toBeVisible();
+    if (name === 'owner') await expect(screen.getByText('暂时无法搜索教师、教室等课表，请稍后再试。', {exact:true})).toBeVisible();
+    if (name === 'no-external') await expect(screen.getByText('当前账号尚未开通外部订阅。', {exact:true})).toBeVisible();
     const outcomes = await browser.evaluate(async () => {
       const responses = [
         await fetch('/api/v2/external/search?source_type=room&keyword=合成教室&lookup=directory'),
