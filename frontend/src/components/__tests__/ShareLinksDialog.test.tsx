@@ -72,7 +72,7 @@ describe('ShareLinksDialog', () => {
     expect(within(dialog).getByText('管理共享链接')).toBeInTheDocument()
     expect(within(dialog).getByText(/我的课表/)).toBeInTheDocument()
     expect(within(dialog).getByText('默认链接')).toBeInTheDocument()
-    expect(within(dialog).getByText('默认')).toBeInTheDocument()
+    expect(within(dialog).queryByText('默认')).not.toBeInTheDocument()
     expect(within(dialog).getByText('共享链接 0 / 无限')).toBeInTheDocument()
   })
 
@@ -83,6 +83,20 @@ describe('ShareLinksDialog', () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
       'https://schedule.cqu.moe/api/v2/calendar/default-token/calendar.ics',
     )
+  })
+
+  it('offers the selected format after copy denial and returns to the same row', async () => {
+    mountDialog([makeDefaultLink(), makeShareLink()])
+    const row = (await screen.findByText('同学链接')).closest('tr')!
+    const copy = within(row).getByRole('button', { name: '复制 日历网页查看' })
+    expect(copy).toHaveAccessibleDescription('同学链接')
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error('denied'))
+    await userEvent.click(copy)
+    const input = await screen.findByRole('textbox', { name: '课表链接' })
+    expect(input).toHaveValue('https://schedule.cqu.moe/view/share-token')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(copy).toHaveFocus())
+    expect(input).not.toBeInTheDocument()
   })
 
   it('returns focus to the form opener when Escape closes only the nested dialog', async () => {
@@ -138,16 +152,27 @@ describe('ShareLinksDialog', () => {
     const { onChanged, sub } = mountDialog([makeDefaultLink(), makeShareLink()])
 
     const shareRow = (await screen.findByText('同学链接')).closest('tr') as HTMLElement
-    await userEvent.click(within(shareRow).getByRole('button', { name: '轮换' }))
+    await userEvent.click(within(shareRow).getByRole('button', { name: '更换链接' }))
 
-    const confirm = await screen.findByRole('dialog', { name: '确认轮换链接 Token' })
-    await userEvent.click(within(confirm).getByRole('button', { name: '轮换' }))
+    const confirm = await screen.findByRole('dialog', { name: '确认更换链接' })
+    expect(confirm).toHaveAccessibleDescription(/更换「同学链接」后，旧链接立即失效/)
+    await userEvent.click(within(confirm).getByRole('button', { name: '更换链接' }))
 
     await waitFor(() => {
       expect(mockApi.rotateLink).toHaveBeenCalledWith(sub.id, 'link-share')
-      expect(mockToast.success).toHaveBeenCalledWith('已轮换')
+      expect(mockToast.success).toHaveBeenCalledWith('链接已更换，请复制新链接')
     })
     expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('names the link in delete confirmation and allows cancellation', async () => {
+    mountDialog([makeDefaultLink(), makeShareLink()])
+    const row = (await screen.findByText('同学链接')).closest('tr')!
+    await userEvent.click(within(row).getByRole('button', { name: '删除' }))
+    const confirm = await screen.findByRole('dialog', { name: '确认删除共享链接' })
+    expect(confirm).toHaveAccessibleDescription(/「同学链接」将立即失效/)
+    await userEvent.click(within(confirm).getByRole('button', { name: '取消' }))
+    expect(mockApi.deleteLink).not.toHaveBeenCalled()
   })
 
   it('keeps one submission in flight and lets Enter retry after failure', async () => {

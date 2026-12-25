@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Button, PageHeader, Skeleton } from '@cqu-moe/ui'
-import { ArrowRight, BookOpen, CalendarDays, Copy, ExternalLink, Plus, RefreshCw } from 'lucide-react'
+import { BookOpen, CalendarDays, Copy, ExternalLink, Plus, RefreshCw } from 'lucide-react'
 import './loading.css'
 
 /** Keep the content's geometry; only unknown values are masked. */
@@ -19,30 +19,23 @@ export function LoadingRegion({ label, children, className, id }: {
 export function DashboardMetaSkeleton() {
   return <LoadingRegion label="正在读取订阅状态">
     <div className="dash-meta">
-      <div className="dash-count"><Skeleton><span className="invisible">0 个订阅</span></Skeleton></div>
-      {['外部订阅额度 0 / 无限', '自动同步已开启', '外部订阅已开通', '外部自动同步每 300 分钟', '外部手动刷新剩余无限'].map((label, index) =>
-        <div className="dash-sync-status" key={label}>
-          {index > 0 && <span className="dash-status-dot invisible" />}
-          <Skeleton><span className="invisible">{label}</span></Skeleton>
-        </div>,
-      )}
+      <div className="dash-summary">
+        <Skeleton><span className="invisible">0 个订阅</span></Skeleton>
+        <Skeleton><span className="invisible">同步与额度</span></Skeleton>
+      </div>
+      <span className="dash-guide"><BookOpen size={16} />订阅指南</span>
     </div>
   </LoadingRegion>
 }
 
 export function SubscriptionListSkeleton() {
   return <LoadingRegion label="正在加载订阅">
-    <div className="dash-section-heading">
-      <h2>课表订阅</h2>
-      <span className="loading-subscribe-help"><BookOpen size={16} />如何订阅到日历</span>
-    </div>
     <ul className="dash-list">
       {[0, 1, 2].map(index => <li className="dash-card" key={index}>
         <div className="dash-card-info">
           <div className="dash-card-title">
             <CalendarDays size={20} />
             <Skeleton className="loading-line" style={{ width: index ? '5rem' : '8rem' }} />
-            <span className="dash-badge"><Skeleton><span className="invisible">全部</span></Skeleton></span>
           </div>
           <div className="dash-card-sub loading-card-meta"><Skeleton className="loading-line" style={{ width: '15rem' }} /></div>
         </div>
@@ -66,7 +59,7 @@ export function SubscriptionListSkeleton() {
 
 export function DashboardRouteSkeleton() {
   return <>
-    <PageHeader title="我的订阅" description="管理课程与考试订阅，让日历跟上你的安排。" actions={
+    <PageHeader title="我的订阅" actions={
       <div className="dash-header-actions" aria-hidden="true">
         <Button variant="outline" disabled><RefreshCw />同步个人课表</Button>
         <Button disabled><Plus />添加订阅</Button>
@@ -79,7 +72,7 @@ export function DashboardRouteSkeleton() {
 
 export function DocsRouteSkeleton() {
   return <>
-    <PageHeader title="使用指南与 API" description="将课表接入日历，或使用公开接口读取日程。" />
+    <PageHeader title="使用指南与 API" description="把课表订阅到日历，了解更新和分享方式。" />
     <LoadingRegion label="正在加载使用指南">
       <Skeleton className="h-64 w-full" />
     </LoadingRegion>
@@ -99,7 +92,7 @@ export function ExternalFormSkeleton({ reselect = false }: { reselect?: boolean 
             <Skeleton className="loading-line" style={{ width: '5rem' }} />
             <Skeleton className="loading-input" />
           </div>
-          <p className="add-hint">请输入至少两个字符，可按 Enter 搜索。</p>
+          <p className="add-hint">输入至少两个字符后自动搜索。</p>
           <Button className="add-touch-control" variant="outline" disabled>搜索</Button>
         </div>
       </div>
@@ -109,21 +102,6 @@ export function ExternalFormSkeleton({ reselect = false }: { reselect?: boolean 
 
 export function AddContentSkeleton({ reselect = false }: { reselect?: boolean }) {
   return <>
-    {!reselect && <section className="add-section">
-      <h2 className="add-section-title">个人课表</h2>
-      <LoadingRegion label="正在准备订阅">
-        <div className="add-card">
-          {[
-            ['我的全部课表', '包含课程和考试'],
-            ['我的课程', '仅包含课程安排'],
-            ['我的考试', '仅包含考试安排'],
-          ].map(([name, description]) => <div className="add-option" key={name}>
-            <div className="min-w-0"><p className="add-option-name">{name}</p><p className="add-option-desc">{description}</p></div>
-            <Button variant="outline" size="sm" disabled><span className="invisible inline-flex items-center gap-2"><ArrowRight />已订阅</span></Button>
-          </div>)}
-        </div>
-      </LoadingRegion>
-    </section>}
     <section className="add-section">
       <h2 className="add-section-title">外部订阅</h2>
       <ExternalFormSkeleton reselect={reselect} />
@@ -134,8 +112,8 @@ export function AddContentSkeleton({ reselect = false }: { reselect?: boolean })
 export function AddRouteSkeleton({ reselect = false }: { reselect?: boolean }) {
   return <>
     <PageHeader title={reselect ? '重新选择教学班' : '添加新订阅'}
-      description={reselect ? '原订阅和全部链接地址保持不变；新教学班同步成功前，公共链接保持停用。' : '选择个人课表或外部课表，添加后可返回「我的订阅」查看日历链接。'}
-      actions={<Button variant="outline" size="sm" disabled>我的订阅</Button>} />
+      description={reselect ? '原订阅和全部链接地址保持不变。新教学班同步成功前，公共链接保持停用。' : '正在读取个人课表状态…'}
+      actions={<Button variant="outline" size="sm" disabled>查看我的订阅</Button>} />
     <AddContentSkeleton reselect={reselect} />
   </>
 }

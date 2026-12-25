@@ -22,7 +22,7 @@ describe('QrcodeModal', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '扫码订阅' })
     expect(screen.getByTestId('qrcode')).toBeInTheDocument()
-    expect(screen.getByText('使用手机扫描二维码')).toBeInTheDocument()
+    expect(screen.getByText('二维码含个人链接，请勿公开分享。')).toBeInTheDocument()
 
     const opButton = document.querySelector('onepassword-save-button')
     expect(opButton?.getAttribute('value')).toBe('mock-encoded')

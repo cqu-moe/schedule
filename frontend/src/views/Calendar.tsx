@@ -218,16 +218,16 @@ export default function Calendar() {
           setSelectedEvent(null)
         }
         if (code === 'FORMAT_NOT_ALLOWED') {
-          setError({ state: 'forbidden', message: '该分享链接未开启网页查看' })
+          setError({ state: 'forbidden', message: '请联系分享者，获取允许网页查看的链接。' })
         } else if (status === 403) {
           setError({ state: 'forbidden', message: '没有权限查看该课表' })
         } else if (
           code === 'NOT_FOUND' ||
           status === 404
         ) {
-          setError({ state: 'not-found', message: '链接不存在或已失效' })
+          setError({ state: 'not-found', message: '请检查链接是否完整，或向分享者索取新链接。' })
         } else if (!background || !currentContent) {
-          setError({ state: 'error', message: parseApiError(cause, '加载课表数据失败') })
+          setError({ state: 'error', message: parseApiError(cause, '请检查网络连接后重试。') })
         }
         captureScheduleEvent('schedule_action_finished', {
           actor_type: 'user',
@@ -367,20 +367,19 @@ export default function Calendar() {
     ],
   )
 
-  const teachingWeekLabel = currentWeek === null ? '当前日期不在教学周内' : `第${currentWeek}教学周`
-  const pageDescription = loading
-    ? '正在获取学期与教学周信息。'
-    : error
-      ? '暂时无法确认学期与教学周信息。'
-      : `${semester || '未知学期'} · ${teachingWeekLabel}`
-  const errorTitle =
-    error?.state === 'not-found' ? '链接不存在' : error?.state === 'forbidden' ? '无法查看该课表' : '加载失败'
+  const teachingWeekLabel = currentWeek !== null
+    ? `第${currentWeek}教学周`
+    : semesterStart ? '所选日期不在教学周内' : ''
+  const pageDescription = [semester, teachingWeekLabel].filter(Boolean).join(' · ')
+  const errorTitle = error?.state === 'not-found'
+    ? '链接不存在或已失效'
+    : error?.state === 'forbidden' ? '无法查看该课表' : '课表加载失败'
 
   return (
     <>
       <header className="cal-heading">
         <h1>课表日历</h1>
-        {loading ? <Skeleton className="loading-line w-48" aria-hidden="true" /> : <p>{pageDescription}</p>}
+        {loading ? <Skeleton className="loading-line w-48" aria-hidden="true" /> : !error && pageDescription && <p>{pageDescription}</p>}
       </header>
       {loading ? (
         <CalendarSkeleton />
@@ -406,7 +405,7 @@ export default function Calendar() {
               <PageState
                 state="empty"
                 title="这份课表暂无日程"
-                description="仍可切换日期和视图查看其他时间；如认为应有课程，请联系分享者更新课表。"
+                description="如果学校已公布安排，请在「我的订阅」中同步课表，或联系分享者更新。"
               />
             </div>
           )}
@@ -418,30 +417,30 @@ export default function Calendar() {
         <DialogContent onCloseAutoFocus={handleDialogCloseAutoFocus}>
           <DialogHeader>
             <DialogTitle>{selectedEvent?.title}</DialogTitle>
-            <DialogDescription>这条日程的详细信息如下。</DialogDescription>
+            <DialogDescription className="sr-only">日程详情</DialogDescription>
           </DialogHeader>
           <div className="cal-detail">
             {selectedEvent?.extendedProps.instructor && (
               <p className="cal-detail-row">
-                <User aria-hidden />
-                {selectedEvent.extendedProps.instructor}
+                <User aria-hidden /><span className="sr-only">教师</span>
+                <span>{selectedEvent.extendedProps.instructor}</span>
               </p>
             )}
             {selectedEvent?.extendedProps.location && (
               <p className="cal-detail-row">
-                <MapPin aria-hidden />
-                {selectedEvent.extendedProps.location}
+                <MapPin aria-hidden /><span className="sr-only">地点</span>
+                <span>{selectedEvent.extendedProps.location}</span>
               </p>
             )}
             {selectedEvent?.extendedProps.experimentName && (
               <p className="cal-detail-row">
-                <FlaskConical aria-hidden />
-                {selectedEvent.extendedProps.experimentName}
+                <FlaskConical aria-hidden /><span className="sr-only">实验</span>
+                <span>{selectedEvent.extendedProps.experimentName}</span>
               </p>
             )}
             <p className="cal-detail-row">
-              <Clock aria-hidden />
-              {formatEventTime(selectedEvent)}
+              <Clock aria-hidden /><span className="sr-only">时间</span>
+              <span>{formatEventTime(selectedEvent)}</span>
             </p>
             <span
               className={

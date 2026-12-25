@@ -63,9 +63,9 @@ export default function Home() {
             。
           </h1>
           <p className="home-description">
-            把课程和考试放进日历。
+            把课程和考试订阅到日历。
             <br />
-            少一次来回查找，多一点自己的时间。
+            上课时间、地点和调课安排一起看。
           </p>
           <HomeCta />
           <p className="home-compatibility">Apple 日历 · Google Calendar · Outlook</p>
@@ -141,14 +141,14 @@ export default function Home() {
             <span aria-hidden="true">01</span>
             <div>
               <h3>连接你的账号</h3>
-              <p>通过 CQU Moe 认证中心登录并绑定重庆大学统一认证账号，按页面引导完成首次同步。</p>
+              <p>登录 CQU Moe，绑定重庆大学统一认证账号，等待首次同步。</p>
             </div>
           </li>
           <li>
             <span aria-hidden="true">02</span>
             <div>
               <h3>选择想订阅的安排</h3>
-              <p>全部安排、仅课程或仅考试。复制对应的日历订阅链接，避免重复添加。</p>
+              <p>在「我的订阅」中复制链接。课程和考试都需要时，只选「我的全部课表」即可。</p>
             </div>
           </li>
           <li>
@@ -171,7 +171,7 @@ export default function Home() {
           <details>
             <summary>课表变了，日历会马上更新吗？</summary>
             <p>
-              本站定时获取安排，日历应用再按自己的频率刷新订阅，因此更新并非即时。需要核对时，可以查看网页课表；手动同步受权限、配额和冷却时间限制。
+              不会立即更新。本站定时同步课表，日历应用也有自己的刷新时间。想马上核对，请到「我的订阅」点击「查看课表」。
             </p>
             <Link to="/api-docs#refresh">
               同步与更新说明
@@ -188,7 +188,7 @@ export default function Home() {
           <details>
             <summary>我的课表链接可以发给别人吗？</summary>
             <p>
-              完整链接包含访问令牌，持有链接的人可以查看相应安排。请只分享给信任的人；需要分享时，可创建权限受控的共享链接，并随时停用。
+              拿到链接的人无需登录就能查看课表。请保管好默认链接，分享时可在「更多」菜单中创建单独的共享链接。
             </p>
             <Link to="/api-docs#links">
               了解链接与分享
@@ -197,7 +197,7 @@ export default function Home() {
           </details>
           <details>
             <summary>能订阅老师或教室的课表吗？</summary>
-            <p>本站也支持外部课表订阅，实际开放的类型、同步权限与订阅额度以登录后的页面为准。</p>
+            <p>登录后打开「添加订阅」，就能看到可搜索和订阅的课表类型。</p>
           </details>
           <details>
             <summary>这是学校的官方服务吗？</summary>
@@ -368,7 +368,7 @@ function HomeCta() {
           <ArrowRight aria-hidden="true" />
         </a>
       </Button>
-      <p className="home-cta-hint">通过 auth.cqu.moe 登录并绑定重庆大学统一认证账号</p>
+      <p className="home-cta-hint">{isAuthenticated ? '绑定后即可同步个人课表。' : '登录 CQU Moe 并绑定重庆大学统一认证账号'}</p>
     </div>
   )
 }

@@ -30,12 +30,11 @@ import {
   toast,
 } from '@cqu-moe/ui'
 import api from '@/api'
-import { useButtonFeedback } from '@/hooks/useButtonFeedback'
+import { useCalendarLinkCopy } from '@/hooks/useCalendarLinkCopy'
 import { useSession } from '@/providers/app'
 import type { CalendarLink, LinkFormat, Subscription } from '@/types/api'
 import { apiErrorCode, parseApiError } from '@/utils/error'
 import { buildLinkUrl } from '@/utils/links'
-import { captureScheduleEvent } from '@/lib/posthog'
 
 const ALL_FORMATS: LinkFormat[] = ['ics', 'web', 'data_json', 'origin_json', 'csv']
 const DEFAULT_CREATE_FORMATS: LinkFormat[] = ['ics', 'web']
@@ -48,14 +47,8 @@ const FORMAT_META: Record<LinkFormat, { label: string; headerLabel: string }> = 
   csv: { label: 'CSV', headerLabel: 'CSV' },
 }
 
-function captureCopyAction(format: LinkFormat, outcome: 'success' | 'failure'): void {
-  captureScheduleEvent('schedule_action_finished', {
-    actor_type: 'user',
-    trigger: 'user',
-    operation: 'copy_calendar_link',
-    outcome,
-    format,
-  })
+function linkName(link: CalendarLink) {
+  return link.label || (link.is_default ? '默认链接' : '未命名链接')
 }
 
 interface LinkFormState {
@@ -104,7 +97,7 @@ export default function ShareLinksDialog({
   })
   const [linkForm, setLinkForm] = useState<LinkFormState>(CLOSED_LINK_FORM)
   const [linkFormError, setLinkFormError] = useState<string | null>(null)
-  const copyFeedback = useButtonFeedback()
+  const copyFeedback = useCalendarLinkCopy()
   const nestedTriggerRef = useRef<HTMLButtonElement | null>(null)
   const shareDialogRef = useRef<HTMLDivElement | null>(null)
 
@@ -131,6 +124,8 @@ export default function ShareLinksDialog({
     }
   }, [open])
 
+  const rotateTarget = localLinks.find(link => link.id === rotateConfirm.linkId)
+  const deleteTarget = localLinks.find(link => link.id === deleteConfirm.linkId)
   const shareLimit = session.quota('share_limit')
   const customLinkCount = localLinks.filter((link) => !link.is_default).length
   const shareFooterText =
@@ -149,18 +144,10 @@ export default function ShareLinksDialog({
         ? '本课表还没有额外共享链接。'
         : `本课表 ${customLinkCount} 个额外共享链接；额度按账号统计。`
 
-  async function handleCopy(link: CalendarLink, fmt: LinkFormat) {
+  function handleCopy(trigger: HTMLButtonElement, link: CalendarLink, fmt: LinkFormat) {
     if (linkUnavailable(link)) return
     const url = buildLinkUrl(session.publicUrl, link.token, fmt)
-    try {
-      await copyFeedback.run(async () => {
-        await navigator.clipboard.writeText(url)
-      }, `${link.id}:${fmt}`)
-      captureCopyAction(fmt, 'success')
-    } catch {
-      captureCopyAction(fmt, 'failure')
-      toast.error('复制失败，请手动复制链接')
-    }
+    void copyFeedback.copy(trigger, `${link.id}:${fmt}`, url, fmt)
   }
 
   function openCreateForm(event: MouseEvent<HTMLButtonElement>) {
@@ -206,10 +193,10 @@ export default function ShareLinksDialog({
       setLocalLinks((current) =>
         current.map((link) => (link.id === lid ? { ...link, token: result.token } : link)),
       )
-      toast.success('已轮换')
+      toast.success('链接已更换，请复制新链接')
       onChanged()
     } catch (error) {
-      toast.error(parseApiError(error, '轮换失败'))
+      toast.error(parseApiError(error, '更换链接失败，请重试'))
     }
   }
 
@@ -277,7 +264,7 @@ export default function ShareLinksDialog({
           <div className="share-dialog-body">
             <DialogHeader className="share-dialog-header">
               <DialogTitle>管理共享链接</DialogTitle>
-              <DialogDescription>「{subscription.source_name}」的共享链接。</DialogDescription>
+              <DialogDescription>「{subscription.source_name}」 · 选择格式即可复制对应链接。</DialogDescription>
             </DialogHeader>
 
             <div className="share-dialog-scroll">
@@ -307,13 +294,11 @@ export default function ShareLinksDialog({
                       <TableRow key={link.id}>
                         <TableCell className="share-sticky-left share-link-cell">
                           <div className="share-link-name">
-                            <span>
-                              {link.label ?? (link.is_default ? '默认链接' : '未命名')}
-                            </span>
-                            {link.is_default && <span className="dash-badge">默认</span>}
+                            <span id={`${formId}-name-${link.id}`}>{linkName(link)}</span>
+                            {link.is_default && link.label && <span className="dash-badge">默认</span>}
                           </div>
                           <p className="share-link-hint">
-                            {linkUnavailable(link) ? '已停用' : link.is_default ? '不可删除 / 不可改格式' : '额外共享链接'}
+                            {linkUnavailable(link) ? '已停用' : link.is_default ? '仅可更换地址' : '额外共享链接'}
                           </p>
                         </TableCell>
 
@@ -328,10 +313,11 @@ export default function ShareLinksDialog({
                                 size="icon-sm"
                                 title={`复制 ${FORMAT_META[fmt].label}`}
                                 aria-label={`复制 ${FORMAT_META[fmt].label}`}
+                                aria-describedby={`${formId}-name-${link.id}`}
                                 disabled={linkUnavailable(link)}
                                 aria-busy={copyFeedback.stateOf(`${link.id}:${fmt}`) === 'loading'}
                                 aria-disabled={copyFeedback.stateOf(`${link.id}:${fmt}`) === 'loading'}
-                                onClick={() => void handleCopy(link, fmt)}
+                                onClick={(event) => handleCopy(event.currentTarget, link, fmt)}
                               >
                                 <span className="feedback-icon" aria-hidden="true">
                                   <span data-active={copyFeedback.stateOf(`${link.id}:${fmt}`) === 'idle'}>
@@ -368,8 +354,9 @@ export default function ShareLinksDialog({
                             <Button
                               variant="outline"
                               size="icon-sm"
-                              title="轮换"
-                              aria-label="轮换"
+                              title="更换链接"
+                              aria-label="更换链接"
+                              aria-describedby={`${formId}-name-${link.id}`}
                               onClick={(event) => {
                                 nestedTriggerRef.current = event.currentTarget
                                 setRotateConfirm({ open: true, linkId: link.id })
@@ -382,6 +369,7 @@ export default function ShareLinksDialog({
                               size="icon-sm"
                               title="修改"
                               aria-label="修改"
+                              aria-describedby={`${formId}-name-${link.id}`}
                               disabled={link.is_default}
                               onClick={(event) => openEditLink(link, event.currentTarget)}
                             >
@@ -392,6 +380,7 @@ export default function ShareLinksDialog({
                               size="icon-sm"
                               title="删除"
                               aria-label="删除"
+                              aria-describedby={`${formId}-name-${link.id}`}
                               disabled={link.is_default}
                               onClick={(event) => {
                                 nestedTriggerRef.current = event.currentTarget
@@ -440,6 +429,7 @@ export default function ShareLinksDialog({
         </DialogContent>
       </Dialog>
 
+      {open && copyFeedback.fallback}
       <Dialog
         open={rotateConfirm.open}
         onOpenChange={(v) => {
@@ -448,17 +438,17 @@ export default function ShareLinksDialog({
       >
         <DialogContent onCloseAutoFocus={restoreNestedFocus}>
           <DialogHeader>
-            <DialogTitle>确认轮换链接 Token</DialogTitle>
+            <DialogTitle>确认更换链接</DialogTitle>
             <DialogDescription>
-              轮换后旧链接立即失效，日历客户端需重新订阅新链接。确定要继续吗？
+              更换{rotateTarget && <bdi className="wrap-anywhere">「{linkName(rotateTarget)}」</bdi>}后，旧链接立即失效。已订阅的人需要用新链接重新订阅。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRotateConfirm({ open: false, linkId: null })}>
               取消
             </Button>
-            <Button variant="destructive" onClick={() => void handleRotate()}>
-              轮换
+            <Button variant="destructive" disabled={!rotateTarget} onClick={() => void handleRotate()}>
+              更换链接
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -474,14 +464,14 @@ export default function ShareLinksDialog({
           <DialogHeader>
             <DialogTitle>确认删除共享链接</DialogTitle>
             <DialogDescription>
-              删除后该链接立即失效，使用此链接的订阅将无法访问。确定删除吗？
+              删除后，{deleteTarget && <bdi className="wrap-anywhere">「{linkName(deleteTarget)}」</bdi>}将立即失效。已订阅的人不再收到更新，已下载的日程仍会保留。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteConfirm({ open: false, linkId: null })}>
               取消
             </Button>
-            <Button variant="destructive" onClick={() => void handleDeleteLink()}>
+            <Button variant="destructive" disabled={!deleteTarget} onClick={() => void handleDeleteLink()}>
               删除
             </Button>
           </DialogFooter>
@@ -498,7 +488,7 @@ export default function ShareLinksDialog({
           <DialogHeader>
             <DialogTitle>{linkForm.editingId ? '编辑共享链接' : '新建共享链接'}</DialogTitle>
             <DialogDescription>
-              {linkForm.editingId ? '修改链接标签或允许的格式。' : '创建一个新的共享链接。'}
+              {linkForm.editingId ? '修改链接标签或允许的格式。' : '拿到链接的人无需登录就能访问所选格式。'}
             </DialogDescription>
           </DialogHeader>
 
@@ -522,7 +512,7 @@ export default function ShareLinksDialog({
               />
             </div>
 
-            <fieldset className="share-form-fields">
+            <fieldset className="share-form-fields" aria-describedby={linkFormError ? `${formId}-error` : undefined}>
               <Label asChild><legend>允许的格式（至少选择一项）</legend></Label>
               <div className="format-grid">
                 {ALL_FORMATS.map((fmt) => (
@@ -539,7 +529,7 @@ export default function ShareLinksDialog({
                 ))}
               </div>
               {linkFormError && (
-                <p role="alert" className="share-form-error">
+                <p id={`${formId}-error`} role="alert" className="share-form-error">
                   {linkFormError}
                 </p>
               )}

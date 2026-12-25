@@ -30,17 +30,10 @@ import { usePersonalSetup } from '@/hooks/usePersonalSetup'
 import { useSubscriptions } from '@/hooks/useSubscriptions'
 import { SOURCE_TYPE_LABELS } from '@/lib/sourceLabels'
 import { useSession } from '@/providers/app'
-import type { DepartmentNode, SearchResult, SourceType, ExternalSourceType, ExternalAvailability, ExternalSession } from '@/types/api'
+import type { DepartmentNode, SearchResult, ExternalSourceType, ExternalAvailability, ExternalSession } from '@/types/api'
 import { apiErrorCode, parseApiError } from '@/utils/error'
 import { EXTERNAL_SOURCE_TYPE_LIST } from '../../../shared/subscription'
 import './add.css'
-
-interface PersonalOption {
-  sourceType: SourceType
-  label: string
-  description: string
-  sourceName: string
-}
 
 interface SearchRequest {
   sourceType: ExternalSourceType
@@ -48,27 +41,6 @@ interface SearchRequest {
   departmentId: string
   grade: string
 }
-
-const personalOptions: PersonalOption[] = [
-  {
-    sourceType: 'personal_all',
-    label: '我的全部课表',
-    description: '包含课程和考试',
-    sourceName: '我的全部课表',
-  },
-  {
-    sourceType: 'personal_courses',
-    label: '我的课程',
-    description: '仅包含课程安排',
-    sourceName: '我的课程',
-  },
-  {
-    sourceType: 'personal_exams',
-    label: '我的考试',
-    description: '仅包含考试安排',
-    sourceName: '我的考试',
-  },
-]
 
 const SEARCH_PLACEHOLDERS: Record<ExternalSourceType, string> = {
   instructor: '输入教师姓名或工号',
@@ -86,7 +58,6 @@ export default function Add() {
   const session = useSession()
   const subs = useSubscriptions()
   const setup = usePersonalSetup()
-  const personalFeedback = useButtonFeedback()
   const subscribeFeedback = useButtonFeedback()
 
   const [sessionLoading, setSessionLoading] = useState(true)
@@ -97,7 +68,7 @@ export default function Add() {
   const [truncated, setTruncated] = useState(false)
   const [selectedCourse, setSelectedCourse] = useState<SearchResult | null>(null)
   const catalogToken = useRef<string | null>(null)
-  const courseInput = useRef<HTMLInputElement>(null)
+  const keywordInput = useRef<HTMLInputElement>(null)
   const teachingClassHeading = useRef<HTMLHeadingElement>(null)
   const teachingClassResults = useRef<HTMLUListElement>(null)
   const searchRetryButton = useRef<HTMLButtonElement>(null)
@@ -115,7 +86,7 @@ export default function Add() {
   const [submitError, setSubmitError] = useState('')
   const [sessionError, setSessionError] = useState(false)
   const [subscriptionsLoaded, setSubscriptionsLoaded] = useState(false)
-  const [activeSubmission, setActiveSubmission] = useState<{ kind: 'personal' | 'external'; id: string } | null>(null)
+  const [activeSubmission, setActiveSubmission] = useState<string | null>(null)
   const submitting = activeSubmission !== null
   const submittingRef = useRef(false)
   const [searchScheduled, setSearchScheduled] = useState(false)
@@ -198,9 +169,10 @@ export default function Add() {
   }, [beginPersonalSetup, reselectMode])
 
   useEffect(() => {
-    if (setupRequested) return
+    // A failed personal setup must not block external subscriptions.
+    if (setupRequested && !setup.error) return
     void loadSubscriptionList()
-  }, [setupRequested, loadSubscriptionList])
+  }, [setupRequested, setup.error, loadSubscriptionList])
 
   useEffect(
     () => () => {
@@ -220,17 +192,6 @@ export default function Add() {
     return Array.from({ length: 5 }, (_, index) => String(currentYear - index))
   }, [])
 
-  async function reloadAfterCreate() {
-    setSubsStatus('loading')
-    try {
-      await loadSubscriptions(true)
-      setSubsStatus('ready')
-    } catch {
-      setSubsStatus('error')
-      toast.error('订阅成功，但刷新订阅列表失败')
-    }
-  }
-
   async function retrySession() {
     setSessionLoading(true)
     setSessionError(false)
@@ -242,10 +203,6 @@ export default function Add() {
     } finally {
       setSessionLoading(false)
     }
-  }
-
-  function isPersonalSubscribed(sourceType: SourceType): boolean {
-    return subs.subscriptions.some((s) => s.source_type === sourceType && s.is_personal)
   }
 
   function isExternalSubscribed(sourceId: string): boolean {
@@ -294,10 +251,9 @@ export default function Add() {
       if (controller.signal.aborted) return
       setDepartments(data.departments)
       setDepartmentTerm(data.session ?? null)
-    } catch (err: unknown) {
+    } catch {
       if (controller.signal.aborted) return
       setDepartmentsError(true)
-      toast.error(parseApiError(err, '加载院系列表失败'))
     } finally {
       if (departmentsAbortRef.current === controller) setDepartmentsSchoolLookup(false)
       if (departmentsAbortRef.current === controller && !controller.signal.aborted) {
@@ -306,7 +262,7 @@ export default function Add() {
     }
   }, [])
 
-  const canSearchExternal = session.can('external')
+  const canSearchExternal = session.can('external') && session.cquBindStatus === 'active'
   useEffect(() => {
     if (!sessionLoading && canSearchExternal && availability.search_types.includes('admin_class') && sourceType === 'admin_class') {
       void loadDepartments()
@@ -320,15 +276,8 @@ export default function Add() {
   function handleTypeChange(next: string) {
     if (submittingRef.current) return
     const type = next as ExternalSourceType
-    invalidateSearch()
+    clearSearch()
     setSourceType(type)
-    setKeyword('')
-    setSelectedGrade('all')
-    setSelectedDepartment('')
-    setSearchResults([])
-    setSearched(false)
-    setTruncated(false)
-    clearError()
   }
 
   function handleSearchAccessDenial(error: unknown): boolean {
@@ -446,6 +395,15 @@ export default function Add() {
     }, 300)
   }
 
+  function clearSearch() {
+    invalidateSearch()
+    clearError()
+    setKeyword('')
+    setSelectedGrade('all')
+    setSelectedDepartment('')
+    setCurrentTerm(null)
+  }
+
   function handleDepartmentChange(deptId: string) {
     if (submittingRef.current) return
     setSelectedDepartment(deptId)
@@ -468,30 +426,6 @@ export default function Add() {
       departmentId: selectedDepartment,
       grade,
     })
-  }
-
-  async function handlePersonalSubscribe(opt: PersonalOption) {
-    if (submittingRef.current || subscriptionsUnavailable || subs.atLimit) return
-    submittingRef.current = true
-    setActiveSubmission({ kind: 'personal', id: opt.sourceType })
-    clearPendingSearch()
-    try {
-      await personalFeedback.run(async () => {
-        await api.createSubscription({
-          sourceType: opt.sourceType,
-          sourceName: opt.sourceName,
-          isPersonal: true,
-          // 不发送 sourceId：后端会将其固定为当前认证用户。
-        })
-        toast.success(`已订阅「${opt.label}」`)
-        await reloadAfterCreate()
-      }, opt.sourceType)
-    } catch (err: unknown) {
-      toast.error(parseApiError(err, '订阅失败'))
-    } finally {
-      submittingRef.current = false
-      setActiveSubmission(null)
-    }
   }
 
   async function selectCourse(item: SearchResult, token = selectionToken) {
@@ -537,13 +471,13 @@ export default function Add() {
     invalidateSearch()
     setSearched(false)
     clearError()
-    requestAnimationFrame(() => courseInput.current?.focus())
+    requestAnimationFrame(() => keywordInput.current?.focus())
   }
 
   async function handleExternalSubscribe(item: SearchResult) {
     if (!selectionToken || !currentTerm || searchPending || submittingRef.current || subscriptionsUnavailable || !creationAvailable || (!reselectMode && subs.atLimit)) return
     submittingRef.current = true
-    setActiveSubmission({ kind: 'external', id: item.id })
+    setActiveSubmission(item.id)
     clearError()
     try {
       await subscribeFeedback.run(async () => {
@@ -559,13 +493,12 @@ export default function Add() {
         } else {
           await api.createSubscription(body)
           toast.success(`已订阅「${item.name}」`)
-          await reloadAfterCreate()
+          await loadSubscriptionList(true)
         }
       }, item.id)
     } catch (err: unknown) {
       const message = parseApiError(err, reselectMode ? '重选提交失败，请重试' : '订阅失败')
       setSubmitError(message)
-      toast.error(message)
     } finally {
       submittingRef.current = false
       setActiveSubmission(null)
@@ -581,37 +514,79 @@ export default function Add() {
       || (reselectSubscription.external_state === 'reselecting' && reselectSubscription.sync_status === 'error')))
   const busy = (!reselectMode && setup.preparing) || sessionLoading
   const externalUnavailable = reselectMode ? !availability.search_types.includes('course') : availability.search_types.length === 0
-  const externalLocked = !externalUnavailable && !canSearchExternal
+  const externalLocked = !session.can('external')
   const creationAvailable = reselectMode || availability.create_types.includes(sourceType)
-  const displayedTerm = currentTerm ?? departmentTerm
+  const displayedTerm = currentTerm ?? (sourceType === 'admin_class' ? departmentTerm : null)
   const searchPending = searching || searchScheduled
-  const subscriptionsUnavailable = subsStatus !== 'ready' || (!reselectMode && setup.error !== null)
+  const subscriptionsUnavailable = subsStatus !== 'ready' || (setupRequested && !setup.error)
+  const selectionHelp = searchPending ? 'external-lookup-status'
+    : errorMessage ? 'external-search-error'
+    : searched && (!selectionToken || !currentTerm) ? 'external-selection-help'
+    : undefined
 
+  function personalStatus() {
+    if (reselectMode || busy || sessionError || !subscriptionsLoaded) return {}
+    if (session.cquBindStatus === 'deleting') {
+      return {
+        description: setup.error ? undefined : '统一认证账号正在解绑，完成前无法同步个人课表。',
+        action: <a href={`${AUTH_BASE_URL}/settings/cqu`}>认证中心查看解绑进度</a>,
+      }
+    }
+    if (setup.error) return {}
+    if (!session.can('sync')) return { description: '个人课表需要日历同步权限，请联系管理员开通。' }
+    if (session.isCquUnbound) {
+      return {
+        description: '尚未绑定重庆大学统一认证账号。',
+        action: <a href={bindHref}>绑定重庆大学统一认证账号</a>,
+      }
+    }
+    const personalSubs = subs.subscriptions.filter(sub => sub.is_personal)
+    if (personalSubs.some(sub => sub.sync_status === 'error')) return { description: '个人课表同步失败，请到「我的订阅」查看原因。' }
+    if (personalSubs.some(sub => sub.sync_status === 'queued' || sub.sync_status === 'running')) return { description: '个人课表正在同步。' }
+    if (personalSubs.length) return { description: '个人课表由系统自动提供，无需手动添加。' }
+    if (!session.isCquBound) {
+      return { description: '暂时无法确认统一认证绑定状态。', action: <a href={bindHref}>检查账号绑定</a> }
+    }
+    return { description: '个人课表暂未就绪。', action: <Link to="/add?setup=1">重新准备课表</Link> }
+  }
+
+  const personal = personalStatus()
   return (
     <>
       <PageHeader
         title={reselectMode ? '重新选择教学班' : '添加新订阅'}
-        description={reselectMode ? '原订阅和全部链接地址保持不变；新教学班同步成功前，公共链接保持停用。' : '选择个人课表或外部课表，添加后可返回「我的订阅」查看日历链接。'}
+        description={reselectMode ? '原订阅和全部链接地址保持不变。新教学班同步成功前，公共链接保持停用。' : personal.description}
         actions={
-          <Button asChild variant="outline" size="sm">
-            <Link to="/dashboard">我的订阅</Link>
-          </Button>
+          <>
+            {personal.action && <Button asChild variant="outline" size="sm">{personal.action}</Button>}
+            <Button asChild variant="outline" size="sm">
+              <Link to="/dashboard">查看我的订阅</Link>
+            </Button>
+          </>
         }
       />
+      {!reselectMode && setup.error && !sessionError && (
+        <Alert variant="destructive">
+          <AlertDescription className="add-error-row">
+            <span>{setup.error}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void setup.begin()}>重试</Button>
+          </AlertDescription>
+        </Alert>
+      )}
       {busy ? (
         <AddContentSkeleton reselect={reselectMode} />
       ) : sessionError ? (
         <PageState
           state="error"
           title="暂时无法确认登录状态"
-          description="请重试本次请求；仍失败时，稍后重新打开本页。"
+          description="请检查网络连接后重试。"
           action={
             <Button type="button" variant="outline" onClick={() => void retrySession()}>
               重试
             </Button>
           }
         />
-      ) : !subscriptionsLoaded && (subsStatus === 'loading' || (subsStatus === 'idle' && !setup.error)) ? (
+      ) : !subscriptionsLoaded && (subsStatus === 'loading' || subsStatus === 'idle') ? (
         <AddContentSkeleton reselect={reselectMode} />
       ) : !subscriptionsLoaded && subsStatus === 'error' ? (
         <PageState
@@ -640,98 +615,9 @@ export default function Add() {
               <Button type="button" variant="outline" aria-label="重试加载订阅状态" onClick={() => void loadSubscriptionList(true)}>重试</Button>
             </AlertDescription>
           </Alert>}
-          {!reselectMode && setup.error && (
-            <Alert variant="destructive">
-              <AlertDescription className="add-error-row">
-                <span>{setup.error}</span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void setup.begin()}
-                >
-                  重试
-                </Button>
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {!reselectMode && <section className="add-section" aria-labelledby="personal-heading">
-            <h2 id="personal-heading" className="add-section-title">
-              个人课表
-            </h2>
-            {!session.can('sync') ? (
-              <div className="add-hint-box">
-                个人课表订阅需要开通「日历同步」权限（内测阶段由管理员开通）。
-              </div>
-            ) : session.cquBindStatus === 'deleting' ? (
-              <div className="add-hint-box">
-                统一认证账号正在解绑，清理完成前无法同步个人课表。请前往
-                <a href={`${AUTH_BASE_URL}/settings/cqu`} className="add-bind-link">认证中心查看解绑进度</a>。
-              </div>
-            ) : session.isCquUnbound ? (
-              <div className="add-hint-box">
-                尚未绑定重庆大学统一认证账号，绑定后即可订阅并自动同步个人课表。请先
-                <a href={bindHref} className="add-bind-link">
-                  绑定重庆大学统一认证账号
-                </a>
-                完成绑定。
-              </div>
-            ) : (
-              <div className="add-card">
-                {personalOptions.map((opt) => (
-                  <div key={opt.sourceType} className="add-option">
-                    <div className="min-w-0">
-                      <p className="add-option-name">{opt.label}</p>
-                      <p className="add-option-desc">{opt.description}</p>
-                    </div>
-                    {isPersonalSubscribed(opt.sourceType) ? (
-                      <Button variant="outline" size="sm" disabled>
-                        <Check aria-hidden />
-                        已订阅
-                      </Button>
-                    ) : (
-                      <ActionButton
-                        type="button"
-                        size="sm"
-                        state={personalFeedback.stateOf(opt.sourceType)}
-                        labels={{
-                          idle: '订阅',
-                          loading: '订阅中…',
-                          success: '已订阅',
-                          error: '失败，重试',
-                        }}
-                        disabled={activeSubmission?.kind === 'personal' && activeSubmission.id === opt.sourceType
-                          ? false : submitting || subscriptionsUnavailable || subs.atLimit}
-                        aria-label={`订阅${opt.label}`}
-                        onClick={() => void handlePersonalSubscribe(opt)}
-                      />
-                    )}
-                  </div>
-                ))}
-                {subs.atLimit && (
-                  <p className="add-warning">已达订阅上限，请先删除不需要的订阅</p>
-                )}
-                {session.cquBindStatus === undefined && (
-                  <p className="add-hint">
-                    首次使用？请先在
-                    <a href={bindHref} className="add-bind-link">
-                      绑定重庆大学统一认证账号
-                    </a>
-                    ，否则课表无法同步。
-                  </p>
-                )}
-              </div>
-            )}
-          </section>}
 
           <section className="add-section" aria-labelledby="external-heading">
-            <h2 id="external-heading" className="add-section-title">
-              外部订阅
-              {configStatus === 'ready' && (externalUnavailable || externalLocked) && <span className="add-flag">
-                {externalUnavailable ? '暂不可用' : '未开通'}
-              </span>}
-            </h2>
+            <h2 id="external-heading" className="add-section-title">外部订阅</h2>
             {configStatus === 'loading' ? (
               <ExternalFormSkeleton reselect={reselectMode} />
             ) : configStatus === 'error' ? (
@@ -741,19 +627,26 @@ export default function Add() {
               </AlertDescription></Alert>
             ) : externalUnavailable ? (
               <div className="add-hint-box">
-                外部订阅（教师、教室、课程、行政班等）功能暂不可用。
+                暂时无法搜索教师、教室等课表，请稍后再试。
               </div>
             ) : externalLocked ? (
               <div className="add-hint-box">
-                外部订阅（教师、教室、课程、行政班等）功能尚未开通。
+                当前账号尚未开通外部订阅。
               </div>
-            ) : reselectMode && session.cquBindStatus !== 'active' ? (
-              <div className="add-hint-box">重选需要有效的重庆大学统一认证绑定。
-                <a href={session.cquBindStatus === 'deleting' ? `${AUTH_BASE_URL}/settings/cqu` : bindHref}>查看或修复绑定</a>
+            ) : !canSearchExternal ? (
+              <div className="add-hint-box">
+                {session.cquBindStatus === 'deleting'
+                  ? '解绑期间无法查询外部课表。'
+                  : '绑定后可搜索教师、教室等课表。'}
+                {!personal.action && (
+                  <a className="add-bind-link" href={session.cquBindStatus === 'deleting' ? `${AUTH_BASE_URL}/settings/cqu` : bindHref}>
+                    查看或修复绑定
+                  </a>
+                )}
               </div>
             ) : (
               <div className="add-card">
-                {reselectMode && <p className="add-hint">重选失败后，可在上次提交5分钟后重试。</p>}
+                {reselectMode && <p className="add-hint">重选失败后，请在上次提交 5 分钟后重试。</p>}
                 <Tabs value={sourceType} onValueChange={handleTypeChange} className="add-external-tabs">
                   {!reselectMode && <TabsList className="add-source-tabs" aria-label="来源类型">
                     {availability.search_types.map((type) => (
@@ -771,9 +664,10 @@ export default function Add() {
                       void runSearch({ sourceType, keyword, departmentId: selectedDepartment, grade: selectedGrade })
                     }}>
 
-                      {displayedTerm && <p className="add-result-extra">当前学期：{displayedTerm.name}</p>}
-                      <p className="add-result-extra">仅查询学校当前学期。</p>
-                      {!creationAvailable && <p className="add-result-extra">当前支持搜索，订阅创建暂未开放。</p>}
+                      <p className="add-result-extra">
+                        {displayedTerm ? `当前学期：${displayedTerm.name}` : '仅查询学校当前学期。'}
+                      </p>
+                      {!creationAvailable && <p className="add-result-extra">可搜索此类课表，暂不能订阅。</p>}
                       {sourceType === 'admin_class' && (
                         <div className="add-admin-filters">
                           <div className="add-field">
@@ -791,7 +685,7 @@ export default function Add() {
                                 清除学院筛选
                               </Button>
                             )}
-                            {departmentsLoading && departmentsSchoolLookup && <p role="status" className="add-result-extra">目录中未找到，正在向学校查询，耗时会比平常稍长。</p>}
+                            {departmentsLoading && departmentsSchoolLookup && <p role="status" className="add-result-extra">正在向学校查询，可能需要一点时间。</p>}
                           </div>
                           <div className="add-field">
                             <Label htmlFor="grade-select">年级</Label>
@@ -813,6 +707,7 @@ export default function Add() {
                           <div className="add-search-field">
                             <Search aria-hidden />
                             <Input
+                              ref={keywordInput}
                               id="external-keyword"
                               type="search"
                               aria-describedby="external-search-help"
@@ -851,7 +746,7 @@ export default function Add() {
                             type="search"
                             id="external-keyword"
                             aria-describedby="external-search-help"
-                            ref={courseInput}
+                            ref={keywordInput}
                             aria-label={`搜索${SOURCE_TYPE_LABELS[sourceType]}`}
                             placeholder={SEARCH_PLACEHOLDERS[sourceType]}
                             value={keyword}
@@ -862,7 +757,7 @@ export default function Add() {
                         </div>
                       )}
 
-                      {!selectedCourse && <p id="external-search-help" className="add-hint">{sourceType === 'admin_class' ? '可按学院、年级筛选，也可直接搜索班级。' : '请输入至少两个字符，可按 Enter 搜索。'}</p>}
+                      {!selectedCourse && <p id="external-search-help" className="add-hint">{sourceType === 'admin_class' ? '可按学院、年级筛选，也可直接搜索班级。' : '输入至少两个字符后自动搜索。'}</p>}
                       {selectedCourse && <div className="add-field"><h3 ref={teachingClassHeading} tabIndex={-1} className="add-result-name" aria-describedby={searching ? 'external-lookup-status' : errorMessage ? 'external-search-error' : undefined}>{selectedCourse.name} · 选择教学班</h3><Button type="button" variant="outline" disabled={submitting} onClick={chooseAnotherCourse}>重新选择课程</Button></div>}
                       {!selectedCourse && <Button className="add-touch-control" type="submit" variant="outline"
                         disabled={submitting || searching || (sourceType !== 'admin_class' && keyword.trim().length < 2)}
@@ -871,13 +766,13 @@ export default function Add() {
                       </Button>}
                       {truncated && <p className="add-warning" role="status">结果可能不完整，请缩小搜索范围。</p>}
                       {searchPending && <>
-                        {schoolLookupActive && <p className="add-searching" role="status">目录中未找到，正在向学校查询，耗时会比平常稍长。</p>}
+                        {schoolLookupActive && <p className="add-searching" role="status">正在向学校查询，可能需要一点时间。</p>}
                         {searchResults.length === 0
                           ? <LoadingRegion id="external-lookup-status" label="搜索中…"><SearchResultsSkeleton /></LoadingRegion>
                           : <span id="external-lookup-status" className="sr-only" role="status">搜索中…</span>}
                       </>}
 
-                      {searched && !searching && !errorMessage && searchResults.length > 0 && (!selectionToken || !currentTerm) && <p id="external-selection-help" className="add-warning">本次结果暂不能选择，请重新搜索。</p>}
+                      {searchResults.length > 0 && selectionHelp === 'external-selection-help' && <p id="external-selection-help" className="add-warning">本次结果暂不能选择，请重新搜索。</p>}
                       {searchResults.length > 0 && (
                         <ul ref={teachingClassResults} className="add-results" aria-label="搜索结果" role="list" aria-busy={searchPending}>
                           {searchResults.map((item) => (
@@ -887,7 +782,7 @@ export default function Add() {
                                 {item.extra && <p className="add-result-extra">{item.extra}</p>}
                               </div>
                               {sourceType === 'course' && !selectedCourse ? (
-                                <Button className="add-touch-control" type="button" size="default" aria-label={`选择课程${item.name}`} disabled={submitting || searchPending || !selectionToken || !currentTerm} aria-describedby={(!selectionToken || !currentTerm) ? "external-selection-help" : undefined} onClick={() => void selectCourse(item)}>选择教学班</Button>
+                                <Button className="add-touch-control" type="button" size="default" aria-label={`选择课程${item.name}`} disabled={submitting || searchPending || !selectionToken || !currentTerm} aria-describedby={selectionHelp} onClick={() => void selectCourse(item)}>选择教学班</Button>
                               ) : !reselectMode && isExternalSubscribed(item.id) ? (
                                 <Button
                                   variant="outline"
@@ -910,9 +805,9 @@ export default function Add() {
                                     success: reselectMode ? '已提交' : '已订阅',
                                     error: '失败，重试',
                                   }}
-                                  disabled={activeSubmission?.kind === 'external' && activeSubmission.id === item.id
+                                  disabled={activeSubmission === item.id
                                     ? false : submitting || !creationAvailable || !selectionToken || !currentTerm || searchPending || subscriptionsUnavailable || (!reselectMode && subs.atLimit)}
-                                  aria-describedby={(!selectionToken || !currentTerm) ? "external-selection-help" : undefined}
+                                  aria-describedby={selectionHelp ?? (!reselectMode && subs.atLimit ? 'external-limit' : undefined)}
                                   aria-label={`${reselectMode ? '重选' : '订阅'}${item.name}`}
                                   onClick={() => void handleExternalSubscribe(item)}
                                 />
@@ -923,13 +818,32 @@ export default function Add() {
                       )}
 
                       {searched && !searching && !errorMessage && searchResults.length === 0 && (
-                        <PageState state="empty" title="未找到结果" description={selectedCourse ? '此课程暂无教学班，可重新选择课程。' : '请更换关键词或调整筛选后重试。'} />
+                        <PageState
+                          state="empty"
+                          title="未找到结果"
+                          description={selectedCourse
+                            ? '此课程暂无教学班，可重新选择课程。'
+                            : sourceType === 'admin_class' ? '试试其他班级名称，或放宽学院、年级筛选。' : '试试更短的关键词，或检查输入是否有误。'}
+                          action={!selectedCourse && (keyword || selectedDepartment || selectedGrade !== 'all') ? (
+                            <Button type="button" variant="outline" onClick={() => { clearSearch(); keywordInput.current?.focus() }}>
+                              {sourceType === 'admin_class' ? '清空搜索和筛选' : '清空搜索'}
+                            </Button>
+                          ) : undefined}
+                        />
                       )}
 
                       {!reselectMode && subs.atLimit && (
-                        <p className="add-warning">已达最大订阅数，请先删除不需要的订阅</p>
+                        <p className="add-warning" id="external-limit">
+                          {subs.creationCount ? '外部订阅已满，可在「我的订阅」中删除不再需要的外部课表。' : '当前账号没有外部订阅额度，可搜索课表。'}
+                        </p>
                       )}
-                      {submitError && <Alert variant="destructive"><AlertDescription>{submitError}。所选内容已保留，可重试提交。</AlertDescription></Alert>}
+                      {submitError && (
+                        <Alert variant="destructive">
+                          <AlertDescription>
+                            {submitError}{/[。！？]$/.test(submitError) ? '' : '。'}所选内容已保留，可重试提交。
+                          </AlertDescription>
+                        </Alert>
+                      )}
                     </form>
                   </TabsContent>
                 </Tabs>

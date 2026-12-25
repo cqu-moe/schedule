@@ -52,11 +52,11 @@ export default function QrcodeModal({
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>扫码订阅</DialogTitle>
-          <DialogDescription>使用手机扫描二维码订阅日历。</DialogDescription>
+          <DialogDescription>用手机扫码，在日历中添加订阅。</DialogDescription>
         </DialogHeader>
         <div className="qr-body" data-sensitive>
           <QRCodeSVG value={url} size={240} level="M" />
-          <p className="qr-hint">使用手机扫描二维码</p>
+          <p className="qr-hint">二维码含个人链接，请勿公开分享。</p>
           {opValue && (
             <span className="qr-op-save" data-sensitive>
               <onepassword-save-button

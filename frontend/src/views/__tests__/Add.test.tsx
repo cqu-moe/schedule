@@ -95,6 +95,7 @@ describe('Add view (React)', () => {
     await act(async () => rejectRefresh(new Error('刷新失败')))
     expect(await screen.findByRole('button', { name: '重试搜索' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '订阅原教师结果' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '订阅原教师结果' })).toHaveAttribute('aria-describedby', 'external-search-error')
     expect(screen.queryByText('未找到结果')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试搜索' }))
     expect(screen.getByText('原教师结果')).toBeInTheDocument()
@@ -151,7 +152,6 @@ describe('Add view (React)', () => {
     await user.type(input, '教师{Enter}')
     await user.click(await screen.findByRole('button', { name: '订阅教师甲' }))
     expect(screen.getByRole('button', { name: '订阅教师乙' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '订阅我的课程' })).toBeDisabled()
     expect(screen.getByRole('tab', { name: '课程' })).toBeDisabled()
     expect(input).toBeDisabled()
     await act(async () => resolveCreate({ id: 'created' }))
@@ -168,7 +168,7 @@ describe('Add view (React)', () => {
     expect(mockApi.createSubscription).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['personal', 'external'] as const)('keeps the current %s submission focusable through loading and failure', async (kind) => {
+  it('keeps the current external submission focusable through loading and failure', async () => {
     await enableExternal()
     mockApi.searchExternal.mockResolvedValueOnce({ session: { id: 'term', name: '当前学期' }, selection_token: 'receipt',
       results: [{ id: 'teacher', name: '教师甲' }] })
@@ -176,16 +176,13 @@ describe('Add view (React)', () => {
     mockApi.createSubscription.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectCreate = reject }))
     const user = userEvent.setup()
     renderWithApp(<Add />, { routerEntries: ['/add'] })
-    if (kind === 'external') {
-      await user.type(await screen.findByRole('searchbox', { name: '搜索教师' }), '教师{Enter}')
-    }
-    const current = await screen.findByRole('button', { name: kind === 'personal' ? '订阅我的全部课表' : '订阅教师甲' })
+    await user.type(await screen.findByRole('searchbox', { name: '搜索教师' }), '教师{Enter}')
+    const current = await screen.findByRole('button', { name: '订阅教师甲' })
     current.focus()
     await user.keyboard('{Enter}')
     expect(current).toHaveAttribute('aria-busy', 'true')
     expect(current).not.toBeDisabled()
     expect(current).toHaveFocus()
-    expect(screen.getByRole('button', { name: '订阅我的课程' })).toBeDisabled()
     await user.keyboard('{Enter}')
     expect(mockApi.createSubscription).toHaveBeenCalledTimes(1)
     await act(async () => rejectCreate(new Error('offline')))
@@ -235,11 +232,11 @@ describe('Add view (React)', () => {
     expect(await screen.findByText('院系列表加载失败，可先直接搜索班级。')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试' }))
     await act(async () => schoolLookup?.())
-    expect(screen.getByText('目录中未找到，正在向学校查询，耗时会比平常稍长。')).toBeInTheDocument()
+    expect(screen.getByText('正在向学校查询，可能需要一点时间。')).toBeInTheDocument()
     await user.type(screen.getByRole('searchbox', { name: '搜索班级' }), '电气{Enter}')
     expect(await screen.findByRole('button', { name: '订阅电气一班' })).toBeEnabled()
     await act(async () => resolveDepartments({ departments: [{ id: 'dept', name: '电气学院' }], session: { id: 'directory-term', name: '目录学期' } }))
-    expect(screen.queryByText('目录中未找到，正在向学校查询，耗时会比平常稍长。')).not.toBeInTheDocument()
+    expect(screen.queryByText('正在向学校查询，可能需要一点时间。')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '订阅电气一班' }))
     expect(mockApi.createSubscription).toHaveBeenCalledWith(expect.objectContaining({ selectionToken: 'receipt', sessionId: 'search-term' }))
   })
@@ -380,39 +377,59 @@ describe('Add view (React)', () => {
     await user.type(await screen.findByRole('searchbox', { name: '搜索课程' }), '物理')
     await user.click(await screen.findByRole('button', { name: '选择课程物理' }))
     await user.click(await screen.findByRole('button', { name: '重选物理01班' }))
-    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith('请在5分钟后重试'))
-    expect(screen.getByText(/所选内容已保留，可重试提交/)).toHaveTextContent('请在5分钟后重试')
+    expect(await screen.findByText(/所选内容已保留，可重试提交/)).toHaveTextContent('请在5分钟后重试')
+    expect(mockToast.error).not.toHaveBeenCalled()
     expect(screen.getByText(/原订阅和全部链接地址保持不变/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重选物理01班' })).toBeInTheDocument()
     expect(mockApi.ensureDefaultSubscriptions).not.toHaveBeenCalled()
   })
 
-  it('renders personal subscription options', async () => {
+  it('summarizes automatic personal subscriptions without offering manual creation', async () => {
+    const subscriptions = (['personal_all', 'personal_courses', 'personal_exams'] as const)
+      .map(source_type => mockSubscription({ id: source_type, source_type }))
+    mockApi.getSubscriptions.mockResolvedValue({ subscriptions, count: 3 })
     renderWithApp(<Add />, { routerEntries: ['/add'] })
-    expect(await screen.findByRole('button', { name: '订阅我的全部课表' })).toBeEnabled()
-    expect(screen.getByText('我的全部课表')).toBeInTheDocument()
-    expect(screen.getByText('我的课程')).toBeInTheDocument()
-    expect(screen.getByText('我的考试')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '我的订阅' })).toHaveAttribute('href', '/dashboard')
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
+    expect(screen.queryByText(/我的全部课表|我的课程|我的考试/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /订阅我的/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看我的订阅' })).toHaveAttribute('href', '/dashboard')
+    expect(mockApi.createSubscription).not.toHaveBeenCalled()
+    expect(mockApi.ensureDefaultSubscriptions).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['error', '个人课表同步失败'],
+    ['queued', '个人课表正在同步'],
+    ['running', '个人课表正在同步'],
+  ] as const)('shows the actual %s status and a way back to manage the subscription', async (sync_status, message) => {
+    mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [mockSubscription({ sync_status })], count: 1 })
+    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    expect(await screen.findByText(new RegExp(message))).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看我的订阅' })).toHaveAttribute('href', '/dashboard')
+    expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
   })
 
   it('shows guidance instead of personal options when sync is unavailable', async () => {
     renderWithApp(<Add />, { routerEntries: ['/add'], session: { can: () => false } })
-    expect(await screen.findByText(/个人课表订阅需要开通/)).toBeInTheDocument()
+    expect(await screen.findByText(/个人课表需要日历同步权限/)).toBeInTheDocument()
     expect(screen.queryByText('我的全部课表')).not.toBeInTheDocument()
   })
 
-  it('shows the binding prompt when the account is known-unbound', async () => {
+  it('guides unbound users to binding before offering a search that would be rejected', async () => {
+    await enableExternal()
     renderWithApp(
       <Add />,
       {
         routerEntries: ['/add'],
-        session: { cquBindStatus: 'unbound', isCquUnbound: true },
+        session: { cquBindStatus: 'unbound', isCquUnbound: true, isCquBound: false },
       },
     )
     const link = await screen.findByRole('link', { name: '绑定重庆大学统一认证账号' })
     expect(screen.getByText(/尚未绑定重庆大学统一认证账号/)).toBeInTheDocument()
     expect(link.getAttribute('href')).toContain('auth.cqu.moe/cqu/bind')
+    expect(await screen.findByText(/绑定后可搜索教师、教室等课表/)).toBeVisible()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    expect(mockApi.searchExternal).not.toHaveBeenCalled()
     expect(screen.queryByText('我的全部课表')).not.toBeInTheDocument()
   })
 
@@ -423,28 +440,35 @@ describe('Add view (React)', () => {
     expect(screen.queryByText('我的全部课表')).not.toBeInTheDocument()
   })
 
-  it('creates a personal subscription without sourceId and toasts success', async () => {
-    mockApi.createSubscription.mockResolvedValue({ id: 'p-new' })
+  it('uses default setup to retry a missing personal schedule, with a recovery path during maintenance', async () => {
+    await enableExternal()
     const user = userEvent.setup()
+    mockApi.ensureDefaultSubscriptions.mockRejectedValueOnce({
+      response: { data: { detail: { error: { code: 'PERSONAL_SUBSCRIPTION_MIGRATING', message: '个人课表正在维护，请稍后重试' } } } },
+    }).mockResolvedValueOnce({ status: 'existing', subscription_ids: [], run_id: null, dispatch_status: 'none' })
     renderWithApp(<Add />, { routerEntries: ['/add'] })
-    await user.click(await screen.findByRole('button', { name: '订阅我的全部课表' }))
-    await waitFor(() =>
-      expect(mockApi.createSubscription).toHaveBeenCalledWith({
-        sourceType: 'personal_all',
-        sourceName: '我的全部课表',
-        isPersonal: true,
-      }),
-    )
-    expect(mockApi.createSubscription.mock.calls[0][0]).not.toHaveProperty('sourceId')
-    expect(mockToast.success).toHaveBeenCalledWith('已订阅「我的全部课表」')
-    await waitFor(() => expect(mockApi.getSubscriptions).toHaveBeenCalledWith(true))
+    const retry = await screen.findByRole('link', { name: '重新准备课表' })
+    expect(retry).toHaveAttribute('href', '/add?setup=1')
+    await user.click(retry)
+    expect(await screen.findByText('个人课表正在维护，请稍后重试')).toBeInTheDocument()
+    expect(await screen.findByRole('searchbox', { name: '搜索教师' })).toBeEnabled()
+    expect(screen.queryByText(/个人课表由系统自动提供/)).not.toBeInTheDocument()
+    mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [mockSubscription()], count: 1 })
+    await user.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
+    expect(mockApi.ensureDefaultSubscriptions).toHaveBeenCalledTimes(2)
+    expect(mockApi.createSubscription).not.toHaveBeenCalled()
   })
 
-  it('disables subscribe buttons and explains the limit when at sub_limit', async () => {
+  it('applies a full quota only to external creation, never to the automatic personal schedule', async () => {
+    await enableExternal()
+    const user = userEvent.setup()
+    mockApi.searchExternal.mockResolvedValue({ session: { id: 'term', name: '当前学期' }, selection_token: 'receipt',
+      results: [{ id: 'teacher', name: '教师甲' }] })
     const fiveSubs = Array.from({ length: 5 }, (_, i) =>
       mockSubscription({ id: `sub-${i}`, source_type: 'course', source_version: 1, source_id: `c${i}`, is_personal: false }),
     )
-    mockApi.getSubscriptions.mockResolvedValue({ subscriptions: fiveSubs, count: 5 })
+    mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [...fiveSubs, mockSubscription()], count: 6 })
     renderWithApp(
       <Add />,
       {
@@ -452,16 +476,31 @@ describe('Add view (React)', () => {
         session: { quota: (key) => (key === 'sub_limit' ? 5 : null) },
       },
     )
-    const button = await screen.findByRole('button', { name: '订阅我的全部课表' })
-    expect(button).toBeDisabled()
-    expect(await screen.findByText('已达订阅上限，请先删除不需要的订阅')).toBeInTheDocument()
+    await user.type(await screen.findByRole('searchbox', { name: '搜索教师' }), '教师{Enter}')
+    expect(await screen.findByRole('button', { name: '订阅教师甲' })).toBeDisabled()
+    expect(screen.getByText(/外部订阅已满/)).toBeVisible()
+    expect(screen.getByRole('button', { name: '订阅教师甲' })).toHaveAccessibleDescription(/外部订阅已满/)
+    expect(screen.getByText(/个人课表由系统自动提供/)).toBeVisible()
+    expect(screen.queryByText(/已达订阅上限/)).not.toBeInTheDocument()
+  })
+
+  it('keeps personal schedules available when external subscriptions are not enabled', async () => {
+    await enableExternal()
+    mockApi.getSubscriptions.mockResolvedValue({ subscriptions: [mockSubscription()], count: 1 })
+    renderWithApp(<Add />, {
+      routerEntries: ['/add'],
+      session: { can: flag => flag !== 'external', quota: () => 0 },
+    })
+    expect(await screen.findByText('当前账号尚未开通外部订阅。')).toBeVisible()
+    expect(screen.getByText(/个人课表由系统自动提供/)).toBeVisible()
+    expect(screen.queryByText(/外部订阅已满|没有外部订阅额度/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
   })
 
   it('soft-disables the external section by default', async () => {
     renderWithApp(<Add />, { routerEntries: ['/add'] })
-    expect(await screen.findByText('暂不可用')).toBeInTheDocument()
     expect(
-      screen.getByText('外部订阅（教师、教室、课程、行政班等）功能暂不可用。'),
+      await screen.findByText('暂时无法搜索教师、教室等课表，请稍后再试。'),
     ).toBeInTheDocument()
     expect(screen.queryByPlaceholderText(/输入/)).not.toBeInTheDocument()
     expect(mockApi.searchExternal).not.toHaveBeenCalled()
@@ -507,6 +546,20 @@ describe('Add view (React)', () => {
       }),
     )
     expect(mockToast.success).toHaveBeenCalledWith('已订阅「张三」')
+  })
+
+  it('clears a failed search without starting another lookup and restores input focus', async () => {
+    await enableExternal()
+    mockApi.searchExternal.mockResolvedValue({ results: [] })
+    const user = userEvent.setup()
+    renderWithApp(<Add />, { routerEntries: ['/add'] })
+    const input = await screen.findByRole('searchbox', { name: '搜索教师' })
+    await user.type(input, '无匹配{Enter}')
+    await user.click(await screen.findByRole('button', { name: '清空搜索' }))
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('')
+    expect(screen.queryByText('未找到结果')).not.toBeInTheDocument()
+    expect(mockApi.searchExternal).toHaveBeenCalledOnce()
   })
 
   it('does not search for keywords shorter than two characters', async () => {
@@ -559,7 +612,7 @@ describe('Add view (React)', () => {
 
   it('shows the school fallback status until a replacement or current search finishes', async () => {
     await enableExternal()
-    const fallbackMessage = '目录中未找到，正在向学校查询，耗时会比平常稍长。'
+    const fallbackMessage = '正在向学校查询，可能需要一点时间。'
     const requests: Array<{
       onSchoolLookup?: () => void
       reject: (error: unknown) => void
@@ -796,7 +849,7 @@ describe('Add view (React)', () => {
     expect(await screen.findByText('准备失败')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试' }))
     await waitFor(() => expect(mockApi.ensureDefaultSubscriptions).toHaveBeenCalledTimes(2))
-    expect(await screen.findByRole('button', { name: '已订阅' })).toBeDisabled()
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
   })
 
   it('loads existing subscriptions and quota after setup stays on Add', async () => {
@@ -816,9 +869,9 @@ describe('Add view (React)', () => {
     await act(async () => resolveSetup({
       status: 'existing', subscription_ids: ['sub-1'], run_id: null, dispatch_status: 'none',
     }))
-    expect(await screen.findByRole('button', { name: '已订阅' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '订阅我的课程' })).toBeEnabled()
-    expect(screen.queryByText('已达订阅上限，请先删除不需要的订阅')).not.toBeInTheDocument()
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/外部订阅已满/)).not.toBeInTheDocument()
   })
 
   it('recovers with retry when reloadSession rejects', async () => {
@@ -828,9 +881,9 @@ describe('Add view (React)', () => {
     const user = userEvent.setup()
     renderWithApp(<Add />, { routerEntries: ['/add'], session: { reloadSession } })
     expect(await screen.findByText('暂时无法确认登录状态')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '订阅我的全部课表' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试' }))
-    expect(await screen.findByRole('button', { name: '订阅我的全部课表' })).toBeEnabled()
+    expect(await screen.findByRole('link', { name: '重新准备课表' })).toBeInTheDocument()
     expect(reloadSession).toHaveBeenCalledTimes(2)
   })
 
@@ -845,9 +898,9 @@ describe('Add view (React)', () => {
     renderWithApp(<Add />, { routerEntries: ['/add'] })
     expect(await screen.findByText('订阅状态加载失败')).toBeInTheDocument()
     expect(screen.getByText(/为避免重复添加/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '订阅我的全部课表' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '重新准备课表' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试' }))
-    expect(await screen.findByRole('button', { name: '已订阅' })).toBeDisabled()
+    expect(await screen.findByText(/个人课表由系统自动提供/)).toBeInTheDocument()
   })
 
   it('pilot UI searches and creates using authenticated availability while public config is closed', async () => {

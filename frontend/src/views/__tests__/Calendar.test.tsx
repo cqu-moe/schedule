@@ -195,7 +195,7 @@ describe('Calendar view (/view/:token)', () => {
     expect(await screen.findByTestId('fullcalendar')).toBeInTheDocument()
     expect(screen.getByText('这份课表暂无日程')).toBeInTheDocument()
     expect(
-      screen.getByText('仍可切换日期和视图查看其他时间；如认为应有课程，请联系分享者更新课表。'),
+      screen.getByText('如果学校已公布安排，请在「我的订阅」中同步课表，或联系分享者更新。'),
     ).toBeInTheDocument()
   })
 
@@ -217,7 +217,7 @@ describe('Calendar view (/view/:token)', () => {
       },
     })
     renderCalendar('no-web-token')
-    expect(await screen.findByText('该分享链接未开启网页查看')).toBeInTheDocument()
+    expect(await screen.findByText('请联系分享者，获取允许网页查看的链接。')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '返回首页' })).toBeInTheDocument()
   })
 
@@ -227,11 +227,11 @@ describe('Calendar view (/view/:token)', () => {
       .mockResolvedValueOnce(resolveCalendarData())
     const user = userEvent.setup()
     renderCalendar('test-token')
-    expect(await screen.findByText('加载课表数据失败')).toBeInTheDocument()
+    expect(await screen.findByText('请检查网络连接后重试。')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试加载' }))
     expect(await screen.findByTestId('fullcalendar')).toBeInTheDocument()
     expect(mockApi.getViewData).toHaveBeenCalledTimes(2)
-    expect(screen.queryByText('加载课表数据失败')).not.toBeInTheDocument()
+    expect(screen.queryByText('请检查网络连接后重试。')).not.toBeInTheDocument()
   })
 
   it('opens the event dialog with UTC-coerced times and returns focus to the event', async () => {
@@ -261,7 +261,7 @@ describe('Calendar view (/view/:token)', () => {
     })
     renderCalendar('test-token')
     await screen.findByTestId('fullcalendar')
-    expect(await screen.findByText('未知学期 · 当前日期不在教学周内')).toBeInTheDocument()
+    expect(screen.queryByText(/未知学期|不在教学周内/)).not.toBeInTheDocument()
   })
 
   it('keeps both dates and times for a cross-day event', async () => {

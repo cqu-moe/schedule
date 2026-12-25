@@ -50,7 +50,8 @@ describe('FirstSyncNotice', () => {
     expect(screen.getByText('同步服务暂时不可用')).toBeInTheDocument()
     const retry = screen.getByRole('button', { name: '重试' })
     expect(retry).toBeDisabled()
-    expect(retry).toHaveAttribute('title', '今日手动刷新次数已达上限')
+    expect(screen.getByText('今日手动刷新次数已达上限')).toBeVisible()
+    expect(retry).toHaveAccessibleDescription('今日手动刷新次数已达上限')
     expect(onRetry).not.toHaveBeenCalled()
   })
 

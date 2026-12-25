@@ -1,8 +1,8 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { ArrowRight } from 'lucide-react'
-import { Button } from '@cqu-moe/ui'
+import { ArrowRight, ChevronDown } from 'lucide-react'
 import {
+  Button,
   PageHeader,
   Table,
   TableBody,
@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from '@cqu-moe/ui'
+import { authLoginUrl } from '@/config/auth'
 import { useSession } from '@/providers/app'
 import './docs.css'
 
@@ -43,10 +44,17 @@ function EndpointCard({ title, children }: { title: string; children: ReactNode 
   )
 }
 
+function openApiReference() {
+  const api = document.getElementById('endpoints')
+  if (api instanceof HTMLDetailsElement) api.open = true
+}
+
 export default function Docs() {
   const { hash } = useLocation()
   useEffect(() => {
-    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
+    if (!hash) return
+    if (hash === '#endpoints') openApiReference()
+    document.getElementById(hash.slice(1))?.scrollIntoView?.()
   }, [hash])
   return (
     <div className="docs-content">
@@ -56,16 +64,16 @@ export default function Docs() {
 }
 
 function DocsBody() {
-  const { publicUrl } = useSession()
+  const { publicUrl, isAuthenticated } = useSession()
 
   return (
     <>
-      <PageHeader title="使用指南与 API" description="将课表接入日历，或使用公开接口读取日程。" />
+      <PageHeader title="使用指南与 API" description="把课表订阅到日历，了解更新和分享方式。" />
       <nav className="docs-toc" aria-label="本页目录">
         <a href="#subscribe">订阅到日历</a>
-        <a href="#links">链接与分享</a>
-        <a href="#endpoints">公开端点</a>
         <a href="#refresh">同步与更新</a>
+        <a href="#links">链接与分享</a>
+        <a href="#endpoints" onClick={openApiReference}>开发者 API</a>
       </nav>
       <section id="subscribe" className="docs-guide" aria-labelledby="subscribe-heading">
         <h2 id="subscribe-heading" className="docs-section-title">
@@ -75,161 +83,165 @@ function DocsBody() {
           <li>
             <h3>复制课表链接</h3>
             <p>
-              进入「我的订阅」，选择需要的课表，点击「复制链接」。课程和考试都需要时，选择「我的全部课表」即可，避免重复日程。
+              在「我的订阅」中找到课表，点击「复制链接」。课程和考试都需要时，只订阅「我的全部课表」即可，避免日程重复。
             </p>
           </li>
           <li>
             <h3>在日历中添加订阅</h3>
             <p>
-              打开 Apple 日历、Google Calendar 或 Outlook
-              的日历订阅入口，粘贴链接并保存。选择通过网址订阅，才能持续接收更新。
+              打开 Apple 日历、Google Calendar 或 Outlook，选择通过网址订阅日历，粘贴链接并保存。下载 ICS 文件再导入只能获取一次日程。
             </p>
           </li>
           <li>
             <h3>等待日历获取日程</h3>
             <p>
-              首次同步完成后，日程会显示在日历中。不同日历应用的刷新频率不同；网页课表可用于核对本站当前的数据。
+              首次加载可能需要几分钟。想马上核对时间和地点，可在「我的订阅」中点击「查看课表」。
             </p>
           </li>
         </ol>
         <Button asChild variant="outline">
-          <Link to="/dashboard">
-            前往我的订阅
-            <ArrowRight aria-hidden="true" />
-          </Link>
+          {isAuthenticated ? (
+            <Link to="/dashboard">前往我的订阅 <ArrowRight aria-hidden="true" /></Link>
+          ) : (
+            <a href={authLoginUrl(new URL('/dashboard?setup=1', window.location.origin).href)}>
+              登录并订阅课表 <ArrowRight aria-hidden="true" />
+            </a>
+          )}
         </Button>
       </section>
-      <h2 id="links" className="docs-section-title">
-        链接与分享
-      </h2>
 
+      <h2 id="refresh" className="docs-section-title">同步与更新</h2>
       <section className="docs-card">
-        <p className="docs-card-lead">什么是链接令牌？</p>
+        <h3 className="docs-card-lead">课表改了，日历还没更新？</h3>
         <p className="docs-card-text">
-          在「我的订阅」中，每个订阅卡片都附有一个或多个链接。点击「复制链接」即可获取完整
-          URL，其中的随机字符串即为链接令牌：
+          先在「我的订阅」里点「查看课表」。如果网页上还是旧安排，点击「同步个人课表」或对应课表的「同步」。同步次数和间隔可在「同步与额度」中查看。
         </p>
-        <code className="docs-code">
-          {publicUrl}/api/v2/calendar/<strong>abc123ef</strong>/calendar.ics
-        </code>
         <p className="docs-card-text">
-          其中{' '}
-          <code className="docs-inline-code">
-            <strong>abc123ef</strong>
-          </code>{' '}
-          部分就是链接令牌。将下方端点中的{' '}
-          <code className="docs-inline-code">
+          如果网页已更新，请等日历应用下次刷新，无需重复订阅。
+        </p>
+      </section>
+
+      <h2 id="links" className="docs-section-title">链接与分享</h2>
+      <section className="docs-card">
+        <h3 className="docs-card-lead">只想让同学查看课表？</h3>
+        <p className="docs-card-text">
+          在课表的「更多」菜单中选择「管理共享链接」。如果已开通共享，点击「新建共享链接」，只勾选「日历网页查看」，再复制网页链接发给对方。
+        </p>
+        <p className="docs-card-text">
+          拿到链接的人无需登录就能访问。请保管好自己的默认链接。删除共享链接可停止后续访问，已经下载的日程仍会保留。
+        </p>
+      </section>
+
+      <details className="docs-api" id="endpoints">
+        <summary>开发者 API <ChevronDown size={16} aria-hidden="true" /></summary>
+        <section className="docs-card">
+          <h2 className="docs-card-lead">什么是链接令牌？</h2>
+          <p className="docs-card-text">
+            在「我的订阅」中点击「复制链接」，即可获得类似下面的地址。
+          </p>
+          <code className="docs-code">
+            {publicUrl}/api/v2/calendar/<strong>abc123ef</strong>/calendar.ics
+          </code>
+          <p className="docs-card-text">
+            其中{' '}
+            <code className="docs-inline-code">
+              <strong>abc123ef</strong>
+            </code>{' '}
+            部分就是链接令牌。将下方端点中的{' '}
+            <code className="docs-inline-code">
+              <Token />
+            </code>{' '}
+            替换为你的令牌即可访问。
+          </p>
+          <p className="docs-card-text">
+            默认链接支持全部 5 种格式。共享链接只允许访问选定的格式，其他请求会返回 403。
+          </p>
+        </section>
+
+        <h2 className="docs-section-title">公开端点</h2>
+        <p className="docs-section-description">
+          请求使用链接令牌授权，无需登录。
+        </p>
+
+        <EndpointCard title="ICS 日历订阅">
+          <code className="docs-code">
+            {publicUrl}/api/v2/calendar/
             <Token />
-          </code>{' '}
-          替换为你的令牌即可访问。
-        </p>
-        <p className="docs-card-text">
-          每个订阅自动拥有一个<strong>默认链接</strong>（可访问全部 5
-          种格式）。你也可以在「管理共享链接」中创建<strong>共享链接</strong>
-          ，限定只允许访问其中某些格式——访问未授权格式时将返回 403。
-        </p>
-      </section>
+            /calendar.ics
+          </code>
+          <p className="docs-card-text">
+            标准 ICS 格式。将此链接添加到 iOS 日历、Google Calendar、Outlook
+            等日历应用，即可订阅并自动同步课表。
+          </p>
+        </EndpointCard>
 
-      <h2 id="endpoints" className="docs-section-title">
-        公开端点
-      </h2>
-      <p className="docs-section-description">
-        以下端点按链接令牌授权，无需登录。请妥善保管完整链接，只向信任的人分享。
-      </p>
-
-      <EndpointCard title="ICS 日历订阅">
-        <code className="docs-code">
-          {publicUrl}/api/v2/calendar/
-          <Token />
-          /calendar.ics
-        </code>
-        <p className="docs-card-text">
-          标准 ICS 格式。将此链接添加到 iOS 日历、Google Calendar、Outlook
-          等日历应用，即可订阅并自动同步课表。
-        </p>
-      </EndpointCard>
-
-      <EndpointCard title="格式化事件 JSON">
-        <code className="docs-code">
-          {publicUrl}/api/v2/calendar/
-          <Token />
-          /data.json
-        </code>
-        <p className="docs-card-text">
-          将周次展开为具体日期的事件列表，适合程序化处理或导入 Notion 等工具。
-        </p>
-        <Table className="docs-fields-table">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="docs-col-field">字段</TableHead>
-              <TableHead className="docs-col-type">类型</TableHead>
-              <TableHead>说明</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {jsonFields.map((field) => (
-              <TableRow key={field.name}>
-                <TableCell className="docs-cell-mono docs-cell-name">{field.name}</TableCell>
-                <TableCell className="docs-cell-mono docs-cell-type">{field.type}</TableCell>
-                <TableCell className="docs-cell-desc">{field.desc}</TableCell>
+        <EndpointCard title="格式化事件 JSON">
+          <code className="docs-code">
+            {publicUrl}/api/v2/calendar/
+            <Token />
+            /data.json
+          </code>
+          <p className="docs-card-text">
+            将周次展开为具体日期的事件列表，适合程序化处理或导入 Notion 等工具。
+          </p>
+          <Table className="docs-fields-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="docs-col-field">字段</TableHead>
+                <TableHead className="docs-col-type">类型</TableHead>
+                <TableHead>说明</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </EndpointCard>
+            </TableHeader>
+            <TableBody>
+              {jsonFields.map((field) => (
+                <TableRow key={field.name}>
+                  <TableCell className="docs-cell-mono docs-cell-name">{field.name}</TableCell>
+                  <TableCell className="docs-cell-mono docs-cell-type">{field.type}</TableCell>
+                  <TableCell className="docs-cell-desc">{field.desc}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </EndpointCard>
 
-      <EndpointCard title="CSV 导出">
-        <code className="docs-code">
-          {publicUrl}/api/v2/calendar/
-          <Token />
-          /data.csv
-        </code>
-        <p className="docs-card-text">
-          UTF-8 BOM 编码，Excel 可直接打开并正确显示中文。列顺序与 data.json events 字段一致。
-        </p>
-        <code className="docs-code">
-          name, type, instructor, location, day_of_week, start_time, end_time, week
-        </code>
-        <p className="docs-note">
-          时间列为 ISO 8601 格式含时区（如{' '}
-          <code className="docs-inline-code">2025-09-01T08:30:00+08:00</code>）；考试行 week
-          列为空。
-        </p>
-      </EndpointCard>
+        <EndpointCard title="CSV 导出">
+          <code className="docs-code">
+            {publicUrl}/api/v2/calendar/
+            <Token />
+            /data.csv
+          </code>
+          <p className="docs-card-text">
+            UTF-8 BOM 编码，Excel 可直接打开并正确显示中文。列顺序与 data.json events 字段一致。
+          </p>
+          <code className="docs-code">
+            name, type, instructor, location, day_of_week, start_time, end_time, week
+          </code>
+          <p className="docs-note">
+            时间列为 ISO 8601 格式含时区（如{' '}
+            <code className="docs-inline-code">2025-09-01T08:30:00+08:00</code>）；考试行 week
+            列为空。
+          </p>
+        </EndpointCard>
 
-      <EndpointCard title="原始数据 JSON">
-        <code className="docs-code">
-          {publicUrl}/api/v2/calendar/
-          <Token />
-          /origin.json
-        </code>
-      </EndpointCard>
+        <EndpointCard title="原始数据 JSON">
+          <code className="docs-code">
+            {publicUrl}/api/v2/calendar/
+            <Token />
+            /origin.json
+          </code>
+        </EndpointCard>
 
-      <EndpointCard title="网页查看">
-        <code className="docs-code">
-          {publicUrl}/view/
-          <Token />
-        </code>
-        <p className="docs-card-text">
-          在浏览器中直接查看课表的只读日历页面，无需登录。适合分享给他人或在不支持 ICS
-          订阅的场景下查阅。
-        </p>
-      </EndpointCard>
-
-      <h2 id="refresh" className="docs-section-title">
-        同步与更新
-      </h2>
-
-      <section className="docs-card">
-        <p className="docs-card-text">
-          在「我的订阅」中点击<strong>「同步个人课表」</strong>或卡片上的<strong>「同步」</strong>
-          ，即可请求更新。同步受权限、配额和冷却时间限制，请以页面提示为准。
-        </p>
-        <p className="docs-card-text">
-          同步操作需要本站登录会话（Cookie），请在「我的订阅」中完成。下载 ICS
-          文件是一次性导入；需要后续更新时，请使用订阅链接。
-        </p>
-      </section>
+        <EndpointCard title="网页查看">
+          <code className="docs-code">
+            {publicUrl}/view/
+            <Token />
+          </code>
+          <p className="docs-card-text">
+            在浏览器中直接查看课表的只读日历页面，无需登录。适合分享给他人或在不支持 ICS
+            订阅的场景下查阅。
+          </p>
+        </EndpointCard>
+      </details>
     </>
   )
 }
