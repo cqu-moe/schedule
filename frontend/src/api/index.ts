@@ -217,6 +217,14 @@ export default {
     return response.data
   },
 
+  async getInitialSubscriptions(page: 'dashboard' | 'add') {
+    const response = await client.get<SubscriptionList & {
+      session?: MeResponse
+      notification_enabled?: boolean
+    }>('/subscriptions', { params: { initial: page }, suppressAuthRedirect: true })
+    return response.data
+  },
+
   async getNotificationSettings(): Promise<NotificationSettings> {
     const response = await client.get<NotificationSettings>('/notification-settings')
     return response.data
@@ -358,10 +366,10 @@ export default {
   // ── Public calendar view (no auth; uses the public /api/v2/calendar/ path) ─
 
   /** GET /api/v2/calendar/:token/view.json — used by the /view page (FE-4). */
-  async getViewData(token: string): Promise<CalendarData> {
+  async getViewData(token: string, signal?: AbortSignal): Promise<CalendarData> {
     const response = await client.get<CalendarData>(
       `/calendar/${encodeURIComponent(token)}/${CALENDAR_RESOURCE_NAMES.web}`,
-      { suppressAuthRedirect: true },
+      { suppressAuthRedirect: true, signal },
     )
     return response.data
   },

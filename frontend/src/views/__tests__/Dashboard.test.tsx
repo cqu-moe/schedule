@@ -573,7 +573,10 @@ describe('Dashboard view (v2)', () => {
       visibility.mockReturnValue('visible')
       fireEvent(document, new Event('visibilitychange'))
       expect(screen.getAllByRole('button', { name: '3 分钟后可同步' })).toHaveLength(2)
-      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      onRender.mockClear()
+      await act(async () => { await vi.advanceTimersByTimeAsync(59_999) })
+      expect(onRender).not.toHaveBeenCalled()
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
       expect(screen.getAllByRole('button', { name: '2 分钟后可同步' })).toHaveLength(2)
 
       visibility.mockReturnValue('hidden')
@@ -586,6 +589,33 @@ describe('Dashboard view (v2)', () => {
     } finally {
       view.unmount()
       visibility.mockRestore()
+    }
+  })
+
+  it('re-enables staggered subscriptions at their own deadlines', async () => {
+    vi.useFakeTimers()
+    const now = Date.now()
+    const subscriptions = [1_250, 31_500].map((remaining, index) => mockSubscription({
+      id: `class-${index}`,
+      source_type: 'admin_class',
+      source_version: 1,
+      is_personal: false,
+      external_state: 'active',
+      last_synced_at: new Date(now).toISOString(),
+      manual_refresh_at: new Date(now - 300_000 + remaining).toISOString(),
+    }))
+    mockApi.getSubscriptions.mockResolvedValue(mockList(subscriptions))
+    const view = renderWithApp(<Dashboard />)
+    try {
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(screen.getAllByRole('button', { name: '1 分钟后可同步' })).toHaveLength(2)
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_250) })
+      expect(screen.getByRole('button', { name: '同步' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: '1 分钟后可同步' })).toBeDisabled()
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_250) })
+      expect(screen.getAllByRole('button', { name: '同步' })).toHaveLength(2)
+    } finally {
+      view.unmount()
     }
   })
 

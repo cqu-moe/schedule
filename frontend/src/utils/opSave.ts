@@ -1,5 +1,7 @@
 import { encodeOPSaveRequest } from '@1password/save-button'
 
+export { activateOPButton } from '@1password/save-button'
+
 type SaveRequest = Parameters<typeof encodeOPSaveRequest>[0]
 type SaveField = SaveRequest['fields'][number]
 

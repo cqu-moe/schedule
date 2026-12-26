@@ -130,8 +130,8 @@ export default function Add() {
       resetList()
       return
     }
-    void loadSubscriptionList()
-  }, [setupRequested, setup.error, loadSubscriptionList, resetList])
+    void loadSubscriptionList(false, session.takeInitialPage?.(location.key)?.list)
+  }, [setupRequested, setup.error, loadSubscriptionList, resetList, session.takeInitialPage, location.key])
 
   useEffect(
     () => () => {

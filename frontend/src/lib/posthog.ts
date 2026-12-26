@@ -1,3 +1,5 @@
+import './legacy-cookie'
+
 type EventLike = {
   event: string;
   uuid?: unknown;
@@ -88,15 +90,6 @@ let identityRequest: { userId: string | null } | null = null;
 let replayPath: string | null = null;
 let deferredCaptures: DeferredCapture[] = [];
 
-function clearLegacyPostHogCookie(projectToken: string): void {
-  const encodedToken = projectToken.replace(/\+/g, "PL").replace(/\//g, "SL").replace(/=/g, "EQ");
-  const name = `ph_${encodedToken}_posthog`;
-  document.cookie = `${name}=; Max-Age=0; Path=/; SameSite=Lax`;
-  if (window.location.hostname === "cqu.moe" || window.location.hostname.endsWith(".cqu.moe")) {
-    document.cookie = `${name}=; Max-Age=0; Path=/; Domain=.cqu.moe; Secure; SameSite=Lax`;
-  }
-}
-
 function applyIdentity(posthog: PostHogClient, userId: string | null): void {
   // posthog-js persists "$user_id" across page loads; a module-level flag
   // misses it after reload and identify() would merge the previous account's
@@ -146,7 +139,6 @@ export function initPostHog(): Promise<boolean> {
 
   const request = (async (): Promise<boolean> => {
     try {
-      clearLegacyPostHogCookie(token);
       const [{ default: loadedPostHog }] = await Promise.all([
         import("posthog-js/dist/module.no-external"),
         import("posthog-js/dist/posthog-recorder"),

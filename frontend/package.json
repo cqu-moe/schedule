@@ -29,7 +29,6 @@
     "react-router": "7.18.4"
   },
   "devDependencies": {
-    "@posthog/rollup-plugin": "^1.6.0",
     "@tailwindcss/vite": "4.3.3",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",

@@ -1,10 +1,11 @@
 import { MANUAL_REFRESH_COOLDOWN_MS, type SyncQueuedResponse } from "../../../shared/sync";
 import { Hono } from "hono";
 import { drizzle } from "drizzle-orm/d1";
-import { eq, and, desc, asc, inArray, isNull, lte, ne, or } from "drizzle-orm";
+import { eq, and, desc, asc, getTableColumns, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import {
   subscriptions,
   calendarLinks,
+  personalSubscriptionViews,
   type PersonalSubscriptionView,
 } from "../../db/schema";
 import {
@@ -34,7 +35,6 @@ import {
 } from "../../services/personal-subscription-setup";
 import { dispatchPersonalSetup } from "../../services/personal-setup-dispatch";
 import {
-  listPersonalViews,
   resolveOwnedSubscription,
   resolveOwnedSubscriptionView,
 } from "../../services/personal-subscription-views";
@@ -52,6 +52,8 @@ import {
 } from "../../lib/sync-telemetry";
 import subscriptionLinks from "./subscription-links";
 import { toLinkSummary } from "../../services/links";
+import { sessionResponse } from "./me";
+import { readNotificationEnabled } from "./notification-settings";
 
 const app = new Hono<SessionEnv>();
 
@@ -115,6 +117,10 @@ app.use("*", async (c, next) => {
 
 app.route("/", subscriptionLinks);
 
+// Avoid transferring entire calendar snapshots from D1 for every list read.
+const { icsContent, coursesJson, examsJson, ...listColumns } = getTableColumns(subscriptions);
+type ListRow = Pick<typeof subscriptions.$inferSelect, keyof typeof listColumns>;
+
 // ── GET / — list the current user's subscriptions (with link summaries) ──────
 app.get("/", async (c) => {
   const user = c.get("user");
@@ -129,7 +135,7 @@ app.get("/", async (c) => {
         c.get("caps").calendar,
         c.get("cquBindStatus"),
       );
-      if (prepared.status === "created" || prepared.status === "resumed") {
+      if (prepared.dispatch_status !== "sent" && (prepared.status === "created" || prepared.status === "resumed")) {
         await dispatchPersonalSetup(c.env, user.id, executionContext(c)).catch((error) => {
           console.error(JSON.stringify({
             event: "subscription.list.dispatch_failed",
@@ -149,35 +155,44 @@ app.get("/", async (c) => {
     }
   }
 
-  const subs = await db
-    .select()
-    .from(subscriptions)
-    .where(eq(subscriptions.userId, user.id))
-    .orderBy(desc(subscriptions.isPersonal), asc(subscriptions.createdAt));
+  // A direct visit can use this request's verified session. Polls, writes and
+  // subsequent navigations still read current state with their own authority.
+  const page = c.req.query("initial");
+  const includeSession = page === "dashboard" || page === "add";
+  const caps = c.get("caps").calendar;
+  const owned = eq(subscriptions.userId, user.id);
+  const [[subs, links, views], setup, manualRemaining, notification] = await Promise.all([
+    db.batch([
+      db.select(listColumns).from(subscriptions).where(owned)
+        .orderBy(desc(subscriptions.isPersonal), asc(subscriptions.createdAt)),
+      db.select(getTableColumns(calendarLinks)).from(calendarLinks)
+        .innerJoin(subscriptions, eq(calendarLinks.subscriptionId, subscriptions.id)).where(owned),
+      db.select(getTableColumns(personalSubscriptionViews)).from(personalSubscriptionViews)
+        .innerJoin(subscriptions, eq(personalSubscriptionViews.subscriptionId, subscriptions.id)).where(owned)
+        .orderBy(asc(personalSubscriptionViews.createdAt), asc(personalSubscriptionViews.sourceType)),
+    ]),
+    getPersonalSetup(c.env.DB, user.id),
+    getExternalManualRemaining(c.env, user.id, caps),
+    page === "dashboard" && caps.change_notification
+      ? readNotificationEnabled(c.env.DB, user.id)
+        // Optional: the dashboard can retry through /notification-settings.
+        .catch(() => undefined)
+      : undefined,
+  ]);
 
-  // Fetch all links for these subscriptions in one query, then group.
-  const subIds = subs.map((s) => s.id);
   const linksBySub = new Map<string, ReturnType<typeof toLinkSummary>[]>();
-  if (subIds.length > 0) {
-    const links = await db
-      .select()
-      .from(calendarLinks)
-      .innerJoin(subscriptions, eq(calendarLinks.subscriptionId, subscriptions.id))
-      .where(eq(subscriptions.userId, user.id));
-    for (const row of links) {
-      const scope = row.calendar_links.personalViewType ?? "";
-      const key = `${row.calendar_links.subscriptionId}:${scope}`;
-      const list = linksBySub.get(key) ?? [];
-      list.push(toLinkSummary(row.calendar_links));
-      linksBySub.set(key, list);
-    }
+  for (const link of links) {
+    const key = `${link.subscriptionId}:${link.personalViewType ?? ""}`;
+    const list = linksBySub.get(key) ?? [];
+    list.push(toLinkSummary(link));
+    linksBySub.set(key, list);
   }
 
   const serialized = [];
   for (const sub of subs) {
     if (sub.sourceType === "personal") {
-      const views = await listPersonalViews(c.env.DB, sub.id);
       for (const view of views) {
+        if (view.subscriptionId !== sub.id) continue;
         serialized.push({
           ...serializePersonalView(sub, view),
           links: linksBySub.get(`${sub.id}:${view.sourceType}`) ?? [],
@@ -191,14 +206,9 @@ app.get("/", async (c) => {
     });
   }
 
-  const setup = await getPersonalSetup(c.env.DB, user.id);
-  const manualRemaining = await getExternalManualRemaining(
-    c.env,
-    user.id,
-    c.get("caps").calendar,
-  );
   c.header("Cache-Control", "private, no-store");
   return c.json({
+    ...(includeSession ? { session: sessionResponse(c), notification_enabled: notification } : {}),
     subscriptions: serialized,
     count: serialized.length,
     quota_count: subs.filter(sub => sub.sourceVersion === 1).length,
@@ -264,7 +274,7 @@ app.post("/defaults", async (c) => {
     );
   }
 
-  if (result.status === "created" || result.status === "resumed") {
+  if (result.dispatch_status !== "sent" && (result.status === "created" || result.status === "resumed")) {
     try {
       await dispatchPersonalSetup(c.env, user.id, executionContext(c));
     } catch (error) {
@@ -755,7 +765,7 @@ function manualRefreshCooldownResponse(lastRefreshAt: string, now: Date): Respon
 }
 
 /** Serialize a subscription row into the public snake_case shape (sans links). */
-function serializeSubscription(sub: typeof subscriptions.$inferSelect) {
+function serializeSubscription(sub: ListRow) {
   return {
     id: sub.id,
     user_id: sub.userId,
@@ -787,7 +797,7 @@ function serializeSubscription(sub: typeof subscriptions.$inferSelect) {
 }
 
 function serializePersonalView(
-  sub: typeof subscriptions.$inferSelect,
+  sub: ListRow,
   view: PersonalSubscriptionView,
 ) {
   return {

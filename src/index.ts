@@ -102,8 +102,9 @@ app.get("/callback", rateLimit("AUTH_LIMITER"), completeLogin);
 app.use("/api/v2/me", rateLimit("AUTH_LIMITER"), sessionMiddleware);
 app.route("/api/v2/me", meV2);
 
+// Hono's trailing /* also matches the collection itself. A second exact
+// registration charges the same request twice and repeats OAuth introspection.
 app.use("/api/v2/subscriptions/*", rateLimit("AUTH_LIMITER"), sessionMiddleware);
-app.use("/api/v2/subscriptions", rateLimit("AUTH_LIMITER"), sessionMiddleware);
 app.route("/api/v2/subscriptions", subscriptionsV2);
 
 app.use("/api/v2/notification-settings", rateLimit("AUTH_LIMITER"), sessionMiddleware);
@@ -114,7 +115,6 @@ app.route("/api/v2/notification-settings", notificationSettingsV2);
 // AUTH_LIMITER; the external routes hit CQU directly). Owned by the mount here —
 // the external sub-app no longer carries its own per-route limiter.
 app.use("/api/v2/external/*", rateLimit("EXTERNAL_LIMITER"), sessionMiddleware);
-app.use("/api/v2/external", rateLimit("EXTERNAL_LIMITER"), sessionMiddleware);
 app.route("/api/v2/external", externalV2);
 
 // v2 public calendar endpoints: addressed by link token, no login required, so
@@ -159,7 +159,13 @@ export default {
         }));
       }
     }
-    return addSecurityHeaders(response);
+    const secured = addSecurityHeaders(response);
+    // A missing Vite chunk can fall back to index.html with status 200.
+    if (secured.status === 200 && /^\/assets\/[\w.-]+-[\w-]{8}\.(js|css)$/.test(url.pathname)
+      && /^(?:text\/(?:css|javascript)|application\/javascript)(?:;|$)/i.test(secured.headers.get("Content-Type") ?? "")) {
+      secured.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    }
+    return secured;
   },
   async scheduled(
     controller: ScheduledController,

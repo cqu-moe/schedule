@@ -244,6 +244,16 @@
 
 /* ── QR modal ──────────────────────────────────────────────────────────── */
 
+.qr-dialog {
+  container-type: inline-size;
+}
+
+@container (max-width: 18rem) {
+  .qr-description {
+    margin-block-start: var(--space-4);
+  }
+}
+
 .qr-body {
   display: flex;
   flex-direction: column;

@@ -209,6 +209,15 @@ describe('API module (v2)', () => {
   // ── getSubscriptions ──
 
   describe('getSubscriptions', () => {
+    it('keeps direct-entry session errors under router control', async () => {
+      const data = { subscriptions: [], count: 0, notification_enabled: false }
+      mockClient.get.mockResolvedValueOnce({ data })
+      await expect(api.getInitialSubscriptions('dashboard')).resolves.toEqual(data)
+      expect(mockClient.get).toHaveBeenCalledWith('/subscriptions', {
+        params: { initial: 'dashboard' }, suppressAuthRedirect: true,
+      })
+    })
+
     it('GET /subscriptions without extra headers by default', async () => {
       mockClient.get.mockResolvedValueOnce({ data: { subscriptions: [], count: 0 } })
 

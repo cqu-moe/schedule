@@ -7,6 +7,7 @@ import {
   subscriptions,
   calendarLinks,
   personalSubscriptionSetup,
+  notificationState,
 } from "../../db/schema";
 import { PERSONAL_VIEW_TYPES, LINK_FORMATS } from "../../../shared/subscription";
 import type { SessionEnv } from "../../middleware/session";
@@ -196,6 +197,31 @@ async function insertCanonicalPersonal(userId: string) {
 // ── GET / (list) ─────────────────────────────────────────────────────────────
 
 describe("GET /api/v2/subscriptions", () => {
+  it("only includes the verified session on direct entry and scopes notification settings", async () => {
+    const userId = "initial-user";
+    const app = buildApp(userId);
+    const dashboard = () => app.request("/?initial=dashboard");
+    expect(await (await dashboard()).json()).toMatchObject({
+      session: { user: { id: userId }, caps: { calendar: FULL_CAPS }, cquBindStatus: "active" },
+      notification_enabled: false,
+    });
+    const now = new Date().toISOString();
+    await drizzle(env.DB).insert(notificationState).values({ userId, enabled: true, createdAt: now, updatedAt: now });
+    expect(await (await dashboard()).json()).toMatchObject({ notification_enabled: true });
+    const other = buildApp("other-user");
+    expect(await (await other.request("/?initial=dashboard")).json()).toMatchObject({ notification_enabled: false });
+    const ineligible = buildApp(userId, capsWith({ change_notification: false }));
+    expect(await (await ineligible.request("/?initial=dashboard")).json()).not.toHaveProperty("notification_enabled");
+    const add = await (await app.request("/?initial=add")).json();
+    expect(add).toMatchObject({ session: { user: { id: userId } } });
+    expect(add).not.toHaveProperty("notification_enabled");
+    for (const path of ["/", "/?initial=unexpected"]) {
+      const data = await (await app.request(path)).json();
+      expect(data).not.toHaveProperty("session");
+      expect(data).not.toHaveProperty("notification_enabled");
+    }
+  });
+
   it("automatically provisions entitled built-in views in enabled mode", async () => {
     const app = buildApp(
       "auto-user",

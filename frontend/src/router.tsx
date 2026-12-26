@@ -2,8 +2,10 @@ import {
   createBrowserRouter,
   isRouteErrorResponse,
   Link,
+  type LoaderFunctionArgs,
   redirect,
   type RouteObject,
+  useLoaderData,
   useRouteError,
 } from 'react-router'
 import { Button, ContentContainer, PageHeader, PageState } from '@cqu-moe/ui'
@@ -11,8 +13,18 @@ import Layout from '@/layout'
 import RouteSkeleton from '@/components/RouteSkeleton'
 import Home from '@/views/Home'
 import SignedOut from '@/views/SignedOut'
+import api from '@/api'
 
 const SITE_NAME = 'CQU Schedule'
+
+function calendarLoader({ params, request }: LoaderFunctionArgs) {
+  // Start the read alongside the FullCalendar chunk. The screen still owns
+  // loading, permission errors and retry, even if the read finishes first.
+  const token = params.token!
+  const initial = api.getViewData(token, request.signal)
+  void initial.catch(() => {})
+  return { token, initial }
+}
 
 function RouteError() {
   const error = useRouteError()
@@ -85,7 +97,17 @@ export const appRoutes: RouteObject[] = [
       },
       {
         path: 'view/:token',
-        lazy: async () => ({ Component: (await import('@/views/Calendar')).default }),
+        loader: calendarLoader,
+        shouldRevalidate: ({ currentParams, nextParams }) => currentParams.token !== nextParams.token,
+        lazy: async () => {
+          const { default: Calendar } = await import('@/views/Calendar')
+          return {
+            Component: function CalendarPage() {
+              const { token, initial } = useLoaderData<typeof calendarLoader>()
+              return <Calendar key={token} initial={initial} />
+            },
+          }
+        },
         handle: { title: `课表 | ${SITE_NAME}` },
       },
       {
