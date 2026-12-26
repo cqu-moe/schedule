@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { renderWithApp } from '@/test-utils'
 import { activateOPButton } from '@1password/save-button'
 
@@ -24,10 +24,10 @@ describe('QrcodeModal', () => {
     expect(screen.getByTestId('qrcode')).toBeInTheDocument()
     expect(screen.getByText('二维码含个人链接，请勿公开分享。')).toBeInTheDocument()
 
+    await waitFor(() => expect(activateOPButton).toHaveBeenCalledTimes(1))
     const opButton = document.querySelector('onepassword-save-button')
     expect(opButton?.getAttribute('value')).toBe('mock-encoded')
     expect(opButton?.getAttribute('data-onepassword-type')).toBe('login')
-    expect(activateOPButton).toHaveBeenCalled()
     expect(dialog).toBeInTheDocument()
   })
 

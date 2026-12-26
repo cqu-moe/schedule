@@ -23,7 +23,7 @@ import {
 } from '@cqu-moe/ui'
 import { Clock, FlaskConical, MapPin, User } from 'lucide-react'
 import api from '@/api'
-import type { FormattedEvent } from '@/types/api'
+import type { CalendarData, FormattedEvent } from '@/types/api'
 import { apiErrorCode, parseApiError } from '@/utils/error'
 import { getSemesterWeek } from '@/utils/calendarWeek'
 import { captureScheduleEvent } from '@/lib/posthog'
@@ -115,7 +115,7 @@ function formatEventTime(event: SelectedEvent | null): string {
   return `${start} - ${eventDateTimeFormatter.format(event.end)}`
 }
 
-export default function Calendar() {
+export default function Calendar({ initial }: { initial?: Promise<CalendarData> }) {
   const { token = '' } = useParams()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<CalendarError | null>(null)
@@ -169,7 +169,7 @@ export default function Calendar() {
       pending = true
       lastRequestAt = Date.now()
       try {
-        const data = await api.getViewData(token)
+        const data = await (!background && reloadNonce === 0 && initial ? initial : api.getViewData(token))
         if (cancelled) return
         // generated_at changes on every response, even when the schedule is identical.
         const content = JSON.stringify([data.semester, data.semester_start, data.events])
@@ -259,7 +259,7 @@ export default function Calendar() {
       refreshAnimationRef.current?.cancel()
       refreshAnimationRef.current = null
     }
-  }, [token, reloadNonce])
+  }, [token, reloadNonce, initial])
 
   useLayoutEffect(() => {
     if (!refreshAnimationRef.current) return

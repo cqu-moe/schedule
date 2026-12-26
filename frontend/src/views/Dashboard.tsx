@@ -39,7 +39,7 @@ import api from '@/api'
 import { AUTH_BASE_URL, authCquBindUrl } from '@/config/auth'
 import FirstSyncNotice from '@/components/FirstSyncNotice'
 import SyncActionButton from '@/components/SyncActionButton'
-import QrcodeModal from '@/components/QrcodeModal'
+import QrcodeModal, { preloadSaveButton } from '@/components/QrcodeModal'
 import ShareLinksDialog from '@/components/ShareLinksDialog'
 import { DashboardMetaSkeleton, LoadingRegion, SubscriptionListSkeleton } from '@/components/LoadingSkeletons'
 import { useCalendarLinkCopy } from '@/hooks/useCalendarLinkCopy'
@@ -72,15 +72,18 @@ const DOWNLOAD_LABELS = {
   csv: 'CSV',
 } as const
 
+const syncDate = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Asia/Shanghai',
+})
+
 function formatDate(isoString: string): string {
-  return new Date(isoString).toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Asia/Shanghai',
-  })
+  const date = new Date(isoString)
+  return Number.isNaN(date.getTime()) ? date.toString() : syncDate.format(date)
 }
 
 function formatInterval(minutes: number) {
@@ -143,10 +146,10 @@ export default function Dashboard() {
 
   const subscriptionLoadPromiseRef = useRef<Promise<SubscriptionList> | null>(null)
 
-  const loadSubscriptions = (noCache = false): Promise<SubscriptionList> => {
+  const loadSubscriptions = (noCache = false, initial?: SubscriptionList): Promise<SubscriptionList> => {
     if (subscriptionLoadPromiseRef.current) return subscriptionLoadPromiseRef.current
     const request = (async () => {
-      const result = await api.getSubscriptions(noCache)
+      const result = initial ?? await api.getSubscriptions(noCache)
       const next: SubscriptionsData = {
         subscriptions: result.subscriptions,
         personalSetup: result.personal_setup ?? null,
@@ -168,6 +171,7 @@ export default function Dashboard() {
 
   // ── UI state ────────────────────────────────────────────────────────────────
 
+  const initialNotification = useRef<boolean | undefined>(undefined)
   const [notificationEnabled, setNotificationEnabled] = useState<boolean | null>(null)
   const [notificationLoading, setNotificationLoading] = useState(false)
   const [notificationLoadError, setNotificationLoadError] = useState(false)
@@ -186,7 +190,7 @@ export default function Dashboard() {
   const [shareOpen, setShareOpen] = useState(false)
   const [shareSubId, setShareSubId] = useState<string | null>(null)
   const [firstSyncDismissed, setFirstSyncDismissed] = useState(false)
-  const [cooldownClock, setCooldownClock] = useState(() => Date.now())
+  const [, refreshCooldown] = useState(0)
 
   const returnLoadPromiseRef = useRef<Promise<void> | null>(null)
 
@@ -269,31 +273,42 @@ export default function Dashboard() {
     return sub.is_active === false || (sub.source_version === 1 && sub.external_state !== undefined && sub.external_state !== 'active') || (isFirstSyncCard(sub) && !sub.last_synced_at)
   }
 
-  function refreshCooldownSeconds(sub: Subscription): number {
+  // Buttons display whole minutes. Wake at the next label change (including
+  // expiry), even when different subscriptions have staggered deadlines.
+  const now = Date.now()
+  const cooldowns = new Map<string, number>()
+  let nextChange = Infinity
+  for (const sub of subscriptions) {
     const persistedUntil = sub.manual_refresh_at
       ? Date.parse(sub.manual_refresh_at) + MANUAL_REFRESH_COOLDOWN_MS
       : 0
     const until = Math.max(persistedUntil, localCooldownUntilRef.current[sub.id] ?? 0)
-    return Math.max(0, Math.ceil((until - cooldownClock) / 1000))
+    if (until > now) {
+      const seconds = Math.ceil((until - now) / 1000)
+      cooldowns.set(sub.id, seconds)
+      nextChange = Math.min(nextChange, until - (Math.ceil(seconds / 60) - 1) * 60_000)
+    }
   }
 
-  const hasActiveCooldown = subscriptions.some(sub => refreshCooldownSeconds(sub) > 0)
+  const refreshCooldownSeconds = (sub: Subscription) => cooldowns.get(sub.id) ?? 0
   useEffect(() => {
-    if (!hasActiveCooldown) return
+    if (!Number.isFinite(nextChange)) return
     let timer: number | undefined
+    const tick = () => refreshCooldown(value => value + 1)
     const updateVisibility = () => {
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
       if (document.visibilityState === 'hidden') return
-      setCooldownClock(Date.now())
-      timer = window.setInterval(() => setCooldownClock(Date.now()), 1000)
+      const delay = nextChange - Date.now()
+      if (delay <= 0) tick()
+      else timer = window.setTimeout(updateVisibility, delay)
     }
     updateVisibility()
     document.addEventListener('visibilitychange', updateVisibility)
     return () => {
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', updateVisibility)
     }
-  }, [hasActiveCooldown])
+  }, [nextChange])
 
   function isSubSyncing(sub: Subscription): boolean {
     return (
@@ -512,7 +527,10 @@ export default function Dashboard() {
           // usePersonalSetup only ensures defaults; the page loads its own list.
           await beginPersonalSetup()
         }
-        await loadSubscriptions()
+        const initial = session.takeInitialPage?.(location.key)
+        initialNotification.current = initial?.notificationEnabled
+        if (initial?.list === null) setLoadError(true)
+        else await loadSubscriptions(false, initial?.list)
       } catch {
         setLoadError(true)
       } finally {
@@ -532,6 +550,11 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!canChangeNotification) return
+    if (initialNotification.current !== undefined) {
+      setNotificationEnabled(initialNotification.current)
+      initialNotification.current = undefined
+      return
+    }
     let active = true
     setNotificationEnabled(null)
     setNotificationLoadError(false)
@@ -814,6 +837,8 @@ export default function Dashboard() {
                         aria-label={`${sub.source_name}二维码`}
                         disabled={firstSyncLinkUnavailable(sub)}
                         aria-describedby={sub.source_version === 1 && firstSyncLinkUnavailable(sub) ? `external-links-${sub.id}` : undefined}
+                        onPointerEnter={preloadSaveButton}
+                        onFocus={preloadSaveButton}
                         onClick={() => openQrModal(item)}
                       >
                         <QrCode />

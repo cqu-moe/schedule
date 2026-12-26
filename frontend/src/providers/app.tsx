@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import type { InitialPage } from '@/api/initial'
 import api from '@/api'
 import { EXTERNAL_SOURCE_TYPE_LIST } from '../../../shared/subscription'
 import type {
@@ -32,6 +33,7 @@ interface SessionState {
   caps: CalendarCaps | null
   /** undefined = 旧版 auth 未下发（未知）；只有明确的非 active 值才能触发绑定引导。 */
   cquBindStatus: CquBindStatus | undefined
+  takeInitialPage?: (key: string) => InitialPage | undefined
 }
 
 export interface AppContextValue extends SessionState {
@@ -62,12 +64,14 @@ const EMPTY_SESSION: SessionState = {
 }
 
 /**
- * Loads backend config (public_url) and session (user/caps) once on startup.
- * getMe uses suppressAuthRedirect so 401 (unauthenticated visitors) is silently
- * swallowed here — public routes remain accessible. Protected pages trigger
- * their own authenticated API calls whose 401s still redirect via the interceptor.
+ * Startup probes suppress the interceptor redirect. Layout decides whether
+ * to keep a public route, offer retry, or preserve a protected return URL.
+ * Only the matching first navigation may claim the optional list or setup.
  */
-export function AppProvider({ children }: { children: ReactNode }) {
+export function AppProvider({ children, initial }: {
+  children: ReactNode
+  initial?: { key: string; take: () => Promise<InitialPage> | undefined }
+}) {
   const [publicUrl, setPublicUrl] = useState(window.location.origin)
   const [session, setSession] = useState<SessionState>(EMPTY_SESSION)
   const [sessionPending, setSessionPending] = useState(true)
@@ -75,6 +79,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const hasSession = useRef(false)
   const loadPromise = useRef<Promise<MeResponse> | null>(null)
   const sessionReadyReported = useRef(false)
+  const firstRead = useRef(initial)
+  const firstPage = useRef<{ key: string; data: InitialPage } | undefined>(undefined)
+  const takeInitialPage = useCallback((key: string) => {
+    const page = firstPage.current
+    firstPage.current = undefined
+    return page?.key === key ? page.data : undefined
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -97,7 +108,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSessionError(undefined)
     const request = (async (): Promise<MeResponse> => {
       try {
-        const data = await api.getMe()
+        const start = firstRead.current
+        firstRead.current = undefined
+        firstPage.current = undefined
+        const page: InitialPage = await (start?.take() ?? api.getMe().then(me => ({ me })))
+        const data = page.me
+        if (start && (page.setup || page.list !== undefined)) {
+          firstPage.current = { key: start.key, data: page }
+        }
         hasSession.current = true
         syncPostHogIdentity(data.user.id)
         setSession({
@@ -105,6 +123,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           user: data.user,
           caps: data.caps.calendar,
           cquBindStatus: data.cquBindStatus,
+          takeInitialPage,
         })
         if (!sessionReadyReported.current) {
           sessionReadyReported.current = true
@@ -133,7 +152,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })()
     loadPromise.current = request
     return request
-  }, [])
+  }, [takeInitialPage])
 
   useEffect(() => {
     // On 401, the axios interceptor redirect is suppressed for getMe; the

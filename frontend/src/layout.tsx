@@ -115,6 +115,7 @@ function AppearanceMenu() {
 }
 
 export default function Layout({ children }: { children?: ReactNode }) {
+  const { resolvedTheme } = useTheme()
   const session = useSession()
   const { isAuthenticated, sessionPending, sessionError, reloadSession } = session
   const external = externalAccess(session, session.quota('sub_limit') === 0)
@@ -154,18 +155,10 @@ export default function Layout({ children }: { children?: ReactNode }) {
     <Link to="/" className="site-brand">
       <span className="brand-mark" aria-hidden="true">
         <img
-          src="/brand/logo.svg"
+          src={resolvedTheme === 'dark' ? '/brand/logo-dark.svg' : '/brand/logo.svg'}
           alt=""
           width={32}
           height={32}
-          className="brand-logo-light"
-        />
-        <img
-          src="/brand/logo-dark.svg"
-          alt=""
-          width={32}
-          height={32}
-          className="brand-logo-dark"
         />
       </span>
       <span>CQU Schedule</span>
@@ -202,6 +195,11 @@ export default function Layout({ children }: { children?: ReactNode }) {
     </>
   )
   const protectedPage = matchingPath === '/dashboard' || matchingPath === '/add'
+  // Leaving before a protected module finishes loading must also discard its
+  // one-shot data. Going back can reuse a history key, but needs a fresh list.
+  useEffect(() => {
+    if (!protectedPage) session.takeInitialPage?.(location.key)
+  }, [protectedPage, location.key, session.takeInitialPage])
   let page = <Outlet />
   if (protectedPage && !isAuthenticated) {
     if (sessionPending) page = <RouteSkeleton />

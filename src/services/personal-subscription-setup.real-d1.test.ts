@@ -50,6 +50,31 @@ async function assertCanonicalProvisioned(userId: string): Promise<void> {
 }
 
 describe("enabled personal provisioning on the real migration schema", () => {
+  it("leaves complete setups untouched and still repairs an independently missing default link", async () => {
+    const user = "synced-user";
+    const initial = await prepareDefaultSubscriptions(setupEnv, user, CAPS, "active");
+    const sentinel = "2026-01-01T00:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare("UPDATE subscriptions SET last_synced_at=?, sync_status='success' WHERE user_id=?").bind(sentinel, user),
+      env.DB.prepare("UPDATE personal_subscription_setup SET dispatch_status='sent',updated_at=? WHERE user_id=?").bind(sentinel, user),
+    ]);
+    const links = () => env.DB.prepare(`SELECT id FROM calendar_links WHERE is_default=1
+      AND subscription_id IN (SELECT id FROM subscriptions WHERE user_id=?)`).bind(user).all<{ id: string }>();
+    const original = (await links()).results;
+    expect(original).toHaveLength(3);
+    const result = await prepareDefaultSubscriptions(setupEnv, user, CAPS, "active");
+    expect(result.subscription_ids).toEqual(initial.subscription_ids);
+    expect(result.dispatch_status).toBe("sent");
+    expect(await env.DB.prepare("SELECT updated_at FROM personal_subscription_setup WHERE user_id=?")
+      .bind(user).first("updated_at")).toBe(sentinel);
+    await env.DB.prepare("DELETE FROM calendar_links WHERE id=?").bind(original[0].id).run();
+    await prepareDefaultSubscriptions(setupEnv, user, CAPS, "active");
+    const repaired = (await links()).results;
+    expect(repaired).toHaveLength(3);
+    expect(repaired).toEqual(expect.arrayContaining(original.slice(1)));
+    expect(repaired).not.toContainEqual(original[0]);
+  });
+
   it("reconciles setup(existing,[]) instead of treating it as a skip marker", async () => {
     await insertExistingMarker("marker-user");
     const result = await prepareDefaultSubscriptions(setupEnv, "marker-user", CAPS, "active");

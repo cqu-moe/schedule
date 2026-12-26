@@ -14,6 +14,22 @@ export default defineConfig(async () => {
         { tag: 'script', children: themeInitScript, injectTo: 'head-prepend' },
       ],
     },
+    {
+      name: 'start-session-read',
+      apply: 'build',
+      transformIndexHtml(_, { bundle }) {
+        // Also imported by main. Executing this small module early overlaps
+        // network latency with downloading React and the design system.
+        const startup = Object.values(bundle ?? {}).find(chunk =>
+          chunk.type === 'chunk' && chunk.name === 'startup')
+        if (!startup) return
+        return [{
+          tag: 'script',
+          attrs: { type: 'module', async: true, crossorigin: true, src: '/' + startup.fileName },
+          injectTo: 'head',
+        }]
+      },
+    },
   ]
 
   if (process.env.ANALYZE === 'true') {
@@ -33,6 +49,16 @@ export default defineConfig(async () => {
       sourcemap: false,
       outDir: 'dist',
       assetsDir: 'assets',
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'startup', test: /\/src\/startup\.ts$/ },
+              { name: 'react', test: /\/node_modules\/(react|react-dom|scheduler)\// },
+            ],
+          },
+        },
+      },
     },
     server: {
       port: 5173,

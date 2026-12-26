@@ -38,7 +38,7 @@ flowchart LR
 | 同步执行 | `src/cron/schedule-sync.ts` 调度、分派、确认和重试；`sync-status` 按 run ID 条件写状态，`sync-retry-policy` 定义后退时序。`personal-harvest-pause` 按不同账号的同码失败暂停后台抓取并认领探测。消息形状见 `src/types/queues.ts` | cron 与 HTTP 发起，消费者检查运行代次。测试覆盖过期消息、重试及重入 |
 | 日历与分享 | `routes/v2/calendar.ts` 读取后检查格式，`personal-calendar-projection` 选择视图，`domain/schedule` 统一展开教学周与节次，`ics` 和 `export` 输出日历和表格，`services/links` 解析链接格式 | `routes/v2/subscription-links.ts` 管理链接的六种操作并按主人和个人视图确定范围。同一链接可有多种格式。网页入口 `/view/:token` 使用独立受控的 view.json 资源。见 calendar、links、ics、export 测试 |
 | 通知 | `personal-notification-delivery` 拥有通知基线和分片投递，`schedule-notifications` 比较课表快照，`schedule-email` 渲染并按队列限制分封 | 消费者更新 D1 基线和分片游标，Auth 发信。见[邮件决策](decisions/2026-09-22-schedule-change-email.md) |
-| UI 和状态 | 共享底座拥有基础控件、主题与布局规范。`frontend/src/providers/app.tsx` 管理登录状态与配置，`hooks/useSubscriptions.ts` 加载订阅列表，Add、Dashboard、Calendar 各自拥有本页选择、轮询和显示状态 | React Router 加载页面，`api/index.ts` 管理 HTTP 传输。基础规范、交互测试和生产布局门禁见 [frontend/AGENTS.md](../frontend/AGENTS.md) |
+| UI 和状态 | 共享底座拥有基础控件、主题与布局规范。`frontend/src/startup.ts` 启动首个请求，`providers/app.tsx` 管理会话并按首次导航交付一次数据。Add、Dashboard、Calendar 各自拥有本页选择、列表刷新和轮询 | React Router 并行加载日历模块和首份数据，`api/index.ts` 管理 HTTP 传输。见[首次加载与性能测量](frontend/2026-12-26-performance.md)、[前端门禁](../frontend/AGENTS.md) |
 | 配置、错误、观测 | `wrangler.jsonc` 提供绑定与部署默认值，`src/types.ts` 定义绑定契约，`src/config/` 解释业务开关。`utils/error` 生成公共错误信封，路由或服务决定状态码。`lib/sync-telemetry` 映射运行事件 | Worker 和浏览器各自管理 SDK 生命周期，事件字段见[遥测说明](telemetry.md)。业务重试按队列和请求各自的期限处理 |
 | 构建、验证、视频 | 三个独立 pnpm 锁文件；Vite 构建浏览器资产，Wrangler 打包 Worker，Remotion 生成视频。`video/scripts/prepare-ui.mjs` 从产品源码生成展示素材 | Worker Vitest 使用 workerd/D1，前端 Vitest 使用 jsdom。E2E 独立启动固定版本 Auth 和 Schedule。[构建](ci-cd.md) · [E2E](../e2e/README.md) · [视频](../video/README.md) |
 

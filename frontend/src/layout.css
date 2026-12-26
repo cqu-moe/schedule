@@ -20,15 +20,6 @@
   width: var(--space-8);
   height: var(--space-8);
 }
-.brand-mark .brand-logo-dark {
-  display: none;
-}
-:root[data-theme='dark'] .brand-logo-light {
-  display: none;
-}
-:root[data-theme='dark'] .brand-logo-dark {
-  display: block;
-}
 .landing-root {
   min-height: 100dvh;
 }

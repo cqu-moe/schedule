@@ -20,7 +20,7 @@ export interface PersonalSetupController {
 export function usePersonalSetup(): PersonalSetupController {
   const location = useLocation()
   const navigate = useNavigate()
-  const { reloadSession } = useSession()
+  const { reloadSession, takeInitialPage } = useSession()
   const [preparing, setPreparing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [startedThisVisit, setStartedThisVisit] = useState(false)
@@ -52,7 +52,9 @@ export function usePersonalSetup(): PersonalSetupController {
     setError(null)
     let me
     try {
-      me = await reloadSession()
+      // On direct entry Layout has just confirmed this very session.
+      // A later navigation or retry must still revalidate it.
+      me = takeInitialPage?.(location.key)?.me ?? await reloadSession()
     } catch {
       setError('暂时无法确认登录状态，请重试。')
       return
@@ -86,7 +88,7 @@ export function usePersonalSetup(): PersonalSetupController {
     } finally {
       setPreparing(false)
     }
-  }, [reloadSession, removeSetupQuery, currentUrl, location.pathname])
+  }, [reloadSession, takeInitialPage, removeSetupQuery, currentUrl, location.key, location.pathname])
 
   const begin = useCallback((): Promise<void> => {
     if (new URLSearchParams(location.search).get('setup') !== '1') {

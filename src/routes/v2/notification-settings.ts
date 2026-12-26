@@ -7,16 +7,20 @@ import { errorResponse } from "../../utils/error";
 
 const app = new Hono<SessionEnv>();
 
-app.get("/", async (c) => {
-  const userId = c.get("user").id;
-  const row = await drizzle(c.env.DB)
+export async function readNotificationEnabled(database: D1Database, userId: string): Promise<boolean> {
+  const row = await drizzle(database)
     .select({ enabled: notificationState.enabled })
     .from(notificationState)
     .where(eq(notificationState.userId, userId))
     .get();
+  return row?.enabled === true;
+}
+
+app.get("/", async (c) => {
+  c.header("Cache-Control", "private, no-store");
   return c.json({
     eligible: c.get("caps").calendar.change_notification === true,
-    enabled: row?.enabled === true,
+    enabled: await readNotificationEnabled(c.env.DB, c.get("user").id),
   });
 });
 

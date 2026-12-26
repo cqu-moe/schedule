@@ -28,6 +28,7 @@ async function checkLayout(browser, origin, { width, theme, reducedMotion, hidde
   try {
     const page = await context.newPage()
     const unexpected = []
+    const initialReads = []
     const pageErrors = []
     page.on('pageerror', error => pageErrors.push(error.message))
     let createdLinks = 0
@@ -45,6 +46,9 @@ async function checkLayout(browser, origin, { width, theme, reducedMotion, hidde
     await page.route('**/*', async route => {
       const url = new URL(route.request().url())
       if (url.origin !== new URL(origin).origin) return route.abort()
+      if (['/api/v2/me', '/api/v2/subscriptions', '/api/v2/notification-settings'].includes(url.pathname)) {
+        initialReads.push(url.pathname + url.search)
+      }
       if (!url.pathname.startsWith('/api/')) return route.continue()
       if (route.request().method() === 'POST' && url.pathname === '/api/v2/subscriptions/sub-0/links') {
         createdLinks++
@@ -69,12 +73,21 @@ async function checkLayout(browser, origin, { width, theme, reducedMotion, hidde
         unexpected.push(`${route.request().method()} ${url.pathname}`)
         return route.abort()
       }
+      if (url.pathname === '/api/v2/subscriptions' && url.searchParams.has('initial')) {
+        return route.fulfill({ json: {
+          ...responses[url.pathname], session: responses['/api/v2/me'],
+          notification_enabled: responses['/api/v2/notification-settings'].enabled,
+        } })
+      }
       await route.fulfill({ json: responses[url.pathname] })
     })
     await page.goto(`${origin}dashboard`)
     const qr = page.getByRole('button', { name: '我的全部课表二维码', exact: true })
     const more = page.getByRole('button', { name: '我的全部课表的更多操作', exact: true })
     await qr.waitFor()
+    if (production) {
+      assert.deepEqual(initialReads, ['/api/v2/subscriptions?initial=dashboard'], `${label}: one authenticated read`)
+    }
     await page.evaluate(() => document.fonts.ready)
     const actionWidths = await page.locator('.dash-main-actions').evaluateAll(groups =>
       groups.map(group => [...group.querySelectorAll('a, button')].map(button => button.getBoundingClientRect().width)))
@@ -82,6 +95,8 @@ async function checkLayout(browser, origin, { width, theme, reducedMotion, hidde
       assert.ok(Math.abs(viewWidth - copyWidth) <= 1, `${label}: view and copy buttons must have equal widths (${viewWidth}, ${copyWidth})`)
     }
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme)
+    assert.equal(await page.locator('.brand-mark img').first().getAttribute('src'),
+      theme === 'dark' ? '/brand/logo-dark.svg' : '/brand/logo.svg')
     if (!hiddenScrollbars) {
       assert.ok(await page.evaluate(() => innerWidth > document.documentElement.clientWidth),
         `${label}: visible scrollbar required to exercise compensation`)
@@ -104,14 +119,39 @@ async function checkLayout(browser, origin, { width, theme, reducedMotion, hidde
     const shot = name => page.screenshot({ path: `${output}/${label}-${name}.png` })
     await settle()
     await shot('dashboard')
-    await qr.click()
-    await page.getByRole('dialog', { name: '扫码订阅' }).waitFor()
-    await settle()
-    await shot('qr')
-    await page.keyboard.press('Escape')
-    await page.getByRole('dialog', { name: '扫码订阅' }).waitFor({ state: 'hidden' })
-    await settle()
-    assert.equal(await qr.evaluate(element => element === document.activeElement), true, `${label}: QR focus restored`)
+    // On reopen the SDK is already loaded, but the dialog portal mounts again.
+    for (let attempt = 0; attempt < (width === 320 ? 2 : 1); attempt++) {
+      if (attempt === 0) await qr.click()
+      else await qr.press('Enter')
+      await page.getByRole('dialog', { name: '扫码订阅' }).waitFor()
+      await page.locator('.qr-body > svg').waitFor()
+      await page.locator('.qr-op-save onepassword-save-button').waitFor()
+      await settle()
+      const qrDialog = page.getByRole('dialog', { name: '扫码订阅' })
+      assert.ok(await qrDialog.evaluate(dialog => {
+        const text = document.createRange()
+        text.selectNodeContents(dialog.querySelector('.qr-description'))
+        const close = dialog.querySelector('button').getBoundingClientRect()
+        return dialog.scrollWidth <= dialog.clientWidth && [...text.getClientRects()].every(rect =>
+          rect.top >= close.bottom || rect.right <= close.left)
+      }), `${label}: QR content fits without overlapping the close button`)
+      if (attempt === 0) await shot('qr')
+      if (width === 320) {
+        const save = qrDialog.locator('onepassword-save-button')
+        await save.locator('#onepassword-info-icon').click()
+        const help = save.getByRole('dialog')
+        await help.waitFor()
+        const [outer, inner] = await Promise.all([qrDialog.boundingBox(), help.boundingBox()])
+        assert.ok(inner.x >= outer.x && inner.x + inner.width <= outer.x + outer.width,
+          `${label}: 1Password help fits inside QR dialog`)
+        await help.locator('button').first().click()
+        await help.waitFor({ state: 'hidden' })
+      }
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog', { name: '扫码订阅' }).waitFor({ state: 'hidden' })
+      await settle()
+      assert.equal(await qr.evaluate(element => element === document.activeElement), true, `${label}: QR focus restored`)
+    }
     await more.click()
     await page.getByRole('menu').waitFor()
     await settle()
@@ -168,9 +208,13 @@ async function checkLayout(browser, origin, { width, theme, reducedMotion, hidde
     await page.keyboard.press('Escape')
     await page.getByRole('dialog', { name: '管理共享链接' }).waitFor({ state: 'hidden' })
 
+    initialReads.length = 0
     await page.goto(`${origin}add`)
     const departments = page.getByRole('button', { name: '选择学院', exact: true })
     await departments.waitFor()
+    if (production) {
+      assert.deepEqual(initialReads, ['/api/v2/subscriptions?initial=add'], `${label}: one authenticated read`)
+    }
     await departments.focus()
     await departments.press('Enter')
     const picker = page.getByRole('dialog', { name: '选择学院', exact: true })

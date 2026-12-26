@@ -5,5 +5,4 @@ overrides:
 allowBuilds:
   esbuild: true
   '@parcel/watcher': true
-  '@posthog/cli': true
   core-js: true

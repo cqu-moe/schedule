@@ -21,7 +21,7 @@ export interface SubscriptionsState extends SubscriptionQuotaUsage {
   count: number
   /** Remaining shared external manual quota; null is explicit unlimited. */
   manualRemaining?: number | null
-  load: (noCache?: boolean) => Promise<void>
+  load: (noCache?: boolean, initial?: SubscriptionList | null) => Promise<void>
   reset: () => void
 }
 
@@ -70,11 +70,15 @@ export function useSubscriptions(): SubscriptionsState {
   const latest = useRef(0)
   const [{ status, data }, setList] = useState<ListState>({ status: 'idle', data: null })
 
-  const load = useCallback(async (noCache = false) => {
+  const load = useCallback(async (noCache = false, initial?: SubscriptionList | null) => {
     const request = ++latest.current
+    if (initial === null) {
+      setList({ status: 'error', data: null })
+      return
+    }
     setList(previous => ({ ...previous, status: 'loading' }))
     try {
-      const result = await api.getSubscriptions(noCache)
+      const result = initial ?? await api.getSubscriptions(noCache)
       if (request === latest.current) setList({ status: 'ready', data: result })
     } catch {
       // Retain a confirmed list during refresh failures, but block writes until retry.

@@ -27,14 +27,15 @@ export interface PersonalSetupRow {
   updated_at: string;
 }
 
+function setupQuery(database: D1Database, userId: string) {
+  return database.prepare("SELECT * FROM personal_subscription_setup WHERE user_id = ?").bind(userId);
+}
+
 export async function getPersonalSetup(
   database: D1Database,
   userId: string,
 ): Promise<PersonalSetupRow | null> {
-  return database
-    .prepare("SELECT * FROM personal_subscription_setup WHERE user_id = ?")
-    .bind(userId)
-    .first<PersonalSetupRow>();
+  return setupQuery(database, userId).first<PersonalSetupRow>();
 }
 
 export function summarizePersonalSetup(row: PersonalSetupRow): PersonalSetupSummary {
@@ -96,6 +97,7 @@ async function prepareCanonicalDefaultSubscriptions(
 
   interface CanonicalRow {
     id: string;
+    is_active: number;
     last_synced_at: string | null;
     sync_status: string;
     sync_run_id: string | null;
@@ -103,7 +105,7 @@ async function prepareCanonicalDefaultSubscriptions(
     sync_requested_at: string | null;
   }
 
-  let canonical = await env.DB.prepare(`SELECT id,last_synced_at,sync_status,sync_run_id,
+  let canonical = await env.DB.prepare(`SELECT id,is_active,last_synced_at,sync_status,sync_run_id,
     sync_error_code,sync_requested_at FROM subscriptions
     WHERE user_id=? AND source_type='personal' LIMIT 1`)
     .bind(userId)
@@ -186,7 +188,7 @@ async function prepareCanonicalDefaultSubscriptions(
           ),
       ]);
     } catch (error) {
-      canonical = await env.DB.prepare(`SELECT id,last_synced_at,sync_status,sync_run_id,
+      canonical = await env.DB.prepare(`SELECT id,is_active,last_synced_at,sync_status,sync_run_id,
         sync_error_code,sync_requested_at FROM subscriptions
         WHERE user_id=? AND source_type='personal' LIMIT 1`)
         .bind(userId)
@@ -203,11 +205,25 @@ async function prepareCanonicalDefaultSubscriptions(
     };
   }
 
-  await env.DB.prepare(`UPDATE subscriptions SET is_active=1,updated_at=?
-    WHERE id=? AND is_active!=1`).bind(now, canonical.id).run();
+  if (!canonical.is_active) {
+    await env.DB.prepare(`UPDATE subscriptions SET is_active=1,updated_at=?
+      WHERE id=? AND is_active!=1`).bind(now, canonical.id).run();
+  }
 
-  const existingViews = await env.DB.prepare(`SELECT id,source_type FROM personal_subscription_views
-    WHERE subscription_id=?`).bind(canonical.id).all<{ id: string; source_type: string }>();
+  // Reconcile the three views, their defaults and setup from the same snapshot.
+  // Missing links can exist independently of missing views.
+  const [existingViews, defaults, setup] = await env.DB.batch([
+    env.DB.prepare(`SELECT id,source_type FROM personal_subscription_views
+      WHERE subscription_id=?`).bind(canonical.id),
+    env.DB.prepare(`SELECT personal_view_type FROM calendar_links
+      WHERE subscription_id=? AND is_default=1`).bind(canonical.id),
+    setupQuery(env.DB, userId),
+  ]) as [
+    D1Result<{ id: string; source_type: string }>,
+    D1Result<{ personal_view_type: string | null }>,
+    D1Result<PersonalSetupRow>,
+  ];
+  const defaultTypes = new Set(defaults.results.map(link => link.personal_view_type));
   const viewsByType = new Map(existingViews.results.map((view) => [view.source_type, view.id]));
   const resourceStatements: D1PreparedStatement[] = [];
   for (const definition of PERSONAL_VIEWS) {
@@ -218,11 +234,7 @@ async function prepareCanonicalDefaultSubscriptions(
         (id,subscription_id,source_type,source_name,created_at) VALUES (?,?,?,?,?)`)
         .bind(viewId, canonical.id, definition.sourceType, definition.sourceName, now));
     }
-    const existingDefault = await env.DB.prepare(`SELECT id FROM calendar_links
-      WHERE subscription_id=? AND personal_view_type=? AND is_default=1 LIMIT 1`)
-      .bind(canonical.id, definition.sourceType)
-      .first<{ id: string }>();
-    if (!existingDefault) {
+    if (!defaultTypes.has(definition.sourceType)) {
       const token = await generateUniqueToken((candidate) =>
         linkTokenExists(drizzle(env.DB), candidate));
       resourceStatements.push(env.DB.prepare(`INSERT INTO calendar_links
@@ -244,6 +256,13 @@ async function prepareCanonicalDefaultSubscriptions(
   }
 
   const viewIds = PERSONAL_VIEWS.map((definition) => viewsByType.get(definition.sourceType)!);
+  const storedSetup = setup.results[0];
+  // The list is also polled during sync. A complete setup needs neither a
+  // write nor a lease reset. Unfinished initial runs still use recovery below.
+  if (canonical.last_synced_at !== null && resourceStatements.length === 0
+    && storedSetup?.dispatch_status === "sent" && storedSetup.subscription_ids === JSON.stringify(viewIds)) {
+    return responseFromRow(storedSetup);
+  }
   if (resourceStatements.length > 0) await env.DB.batch(resourceStatements);
 
   const activeCutoff = new Date(Date.now() - ACTIVE_SYNC_RUN_WINDOW_MS).toISOString();

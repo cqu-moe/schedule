@@ -1,7 +1,7 @@
 import { oauthProvider } from "./test-utils/oauth-provider";
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
-import { env, applyD1Migrations } from "cloudflare:test";
-import { app } from "./index";
+import { env, applyD1Migrations, createExecutionContext } from "cloudflare:test";
+import worker, { app } from "./index";
 import type {
   AuthService,
   CalendarCaps,
@@ -78,19 +78,42 @@ async function request(
   const headers = new Headers(init.headers);
   headers.set("CF-Connecting-IP", uniqueIp());
   const testEnv = { ...env, AUTH: auth, ...envOverrides };
-  if (path === "/api/v2/me") {
+  if (path === "/api/v2/me" || path === "/api/v2/subscriptions?initial=dashboard") {
     const identity = await auth.verifySession("");
     if (identity) {
       const provider = await oauthProvider(identity);
       Object.assign(testEnv, { AUTH_ORIGIN: provider.origin, CALENDAR_CLIENT_ID: "calendar", CALENDAR_CLIENT_SECRET: "test-secret" });
-      const start = await app.request("/api/v2/auth/login", {}, testEnv);
+      const loginEnv = { ...testEnv, AUTH_LIMITER: env.AUTH_LIMITER };
+      const start = await app.request("/api/v2/auth/login", {}, loginEnv);
       const callback = provider.authorize(start.headers.get("location")!);
-      const finish = await app.request(callback.href, { headers: { cookie: start.headers.get("set-cookie")!.split(";")[0] } }, testEnv);
+      const finish = await app.request(callback.href, { headers: { cookie: start.headers.get("set-cookie")!.split(";")[0] } }, loginEnv);
+      vi.mocked(fetch).mockClear();
       headers.set("cookie", finish.headers.get("set-cookie")!.split(";")[0]);
     }
   }
   return app.request(path, { ...init, headers }, testEnv);
 }
+
+describe("asset cache policy", () => {
+  it.each([
+    ["/assets/index-D_hrWXb7.js", "text/javascript; charset=utf-8", 200, true],
+    ["/assets/App-KU-x1r4n.css", "text/css", 200, true],
+    ["/assets/Calendar-D_hrWXb7.js", "text/html", 200, false],
+    ["/assets/missing-D_hrWXb7.js", "application/javascript", 404, false],
+    ["/assets/index.js", "application/javascript", 200, false],
+    ["/dashboard", "text/html", 200, false],
+    ["/brand/icon-192.png", "image/png", 200, false],
+  ] as const)("checks %s including SPA fallback and error status", async (path, type, status, immutable) => {
+    const assets = { fetch: async () => new Response("fixture", {
+      status, headers: { "Content-Type": type, "Cache-Control": "no-cache" },
+    }) } as Fetcher;
+    const response = await worker.fetch(new Request("https://schedule.cqu.moe" + path),
+      { ...env, ASSETS: assets }, createExecutionContext());
+    expect(response.headers.get("Cache-Control")).toBe(immutable ? "public, max-age=31536000, immutable" : "no-cache");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    await response.text();
+  });
+});
 
 describe("v1 → 410 catch-all", () => {
   it("GET /api/v1/anything → 410 GONE", async () => {
@@ -229,6 +252,24 @@ describe("AUTH binding fail-closed (security)", () => {
 });
 
 describe("AUTH_LIMITER on authenticated v2 routes", () => {
+  it("checks the limiter and live OAuth authority exactly once for the collection", async () => {
+    const limit = vi.fn(async () => ({ success: true }));
+    const res = await request("/api/v2/subscriptions?initial=dashboard", fakeAuth("one-read", FULL_CAPS), {}, {
+      AUTH_LIMITER: { limit }, PERSONAL_SUBSCRIPTION_MODE: "legacy",
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(limit).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls.filter(([input]) => new Request(input).url.endsWith("/introspect"))).toHaveLength(1);
+  });
+
+  it.each(["subscriptions", "subscriptions/unknown/links", "external", "external/search"])(
+    "requires authentication on /%s", async path => {
+      const response = await request("/api/v2/" + path, nullAuth());
+      expect(response.status).toBe(401);
+    },
+  );
+
   /** A limiter binding that always reports the bucket as exhausted. */
   function rejectingLimiter() {
     return { limit: async () => ({ success: false }) };
