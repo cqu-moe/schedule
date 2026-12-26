@@ -188,6 +188,34 @@ describe('router (v2)', () => {
     expect(api.getSubscriptions).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['/dashboard', '暂时无法加载订阅', '重新加载'],
+    ['/add', '订阅状态加载失败', '重试'],
+  ])('keeps a confirmed account when only the list fails on %s', async (path, title, retry) => {
+    vi.mocked(api.getInitialSubscriptions).mockRejectedValueOnce({
+      response: { status: 500, data: { detail: { error: { code: 'INTERNAL_ERROR' } } } },
+    })
+    renderRoute(path, undefined, true)
+    expect(await screen.findByText(title)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '账户菜单' })).toBeInTheDocument()
+    expect(api.getSubscriptions).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: retry }))
+    await waitFor(() => expect(api.getSubscriptions).toHaveBeenCalledTimes(1))
+    expect(api.getMe).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([[429, 'RATE_LIMITED'], [503, 'AUTH_UNAVAILABLE']])(
+    'does not probe again when the initial read returns %i', async (status, code) => {
+      vi.mocked(api.getInitialSubscriptions).mockRejectedValueOnce({
+        response: { status, data: { detail: { error: { code } } } },
+      })
+      renderRoute('/dashboard', undefined, true)
+      expect(await screen.findByText('暂时无法确认登录状态')).toBeInTheDocument()
+      expect(api.getMe).not.toHaveBeenCalled()
+      expect(api.getSubscriptions).not.toHaveBeenCalled()
+    },
+  )
+
   it('preserves the return URL on a rejected combined read without probing again', async () => {
     vi.mocked(api.getInitialSubscriptions).mockRejectedValueOnce({ response: { status: 401 } })
     const { router } = renderRoute('/dashboard?x=1#list', undefined, true)

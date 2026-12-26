@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   Dialog,
@@ -44,7 +44,6 @@ export default function QrcodeModal({
   onCloseAutoFocus?: (event: Event) => void
 }) {
   const { publicUrl } = useSession()
-  const saveContainer = useRef<HTMLSpanElement>(null)
   const [saveButton, setSaveButton] = useState<typeof import('@/utils/opSave') | null>()
   useEffect(() => {
     if (!open || !token) return
@@ -61,16 +60,17 @@ export default function QrcodeModal({
     [open, token, publicUrl, saveButton],
   )
 
-  useEffect(() => {
-    if (!open || !opValue) return
-    saveButton?.activateOPButton()
+  // The portal can mount after the parent's effects when the dialog reopens.
+  const onSaveMount = useCallback((container: HTMLSpanElement | null) => {
+    if (!container || !opValue || !saveButton) return
+    saveButton.activateOPButton()
     // The SDK's 333px help dialog overflows even when hidden. Its open
     // shadow root has no CSS part for sizing. Constrain only the help text
     // to our dialog's content width, keeping the QR and button at full size.
-    const control = saveContainer.current?.querySelector('onepassword-save-button')
+    const control = container.querySelector('onepassword-save-button')
     const help = control?.shadowRoot?.querySelector<HTMLElement>('[role="dialog"]')
     if (help) help.style.maxInlineSize = '100cqi'
-  }, [open, opValue, saveButton])
+  }, [opValue, saveButton])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -87,7 +87,7 @@ export default function QrcodeModal({
           )}
           {open && token && saveButton === null && <p className="qr-hint">1Password 暂时不可用</p>}
           {opValue && (
-            <span className="qr-op-save" ref={saveContainer} data-sensitive>
+            <span className="qr-op-save" ref={onSaveMount} data-sensitive>
               <onepassword-save-button
                 data-onepassword-type="login"
                 value={opValue}

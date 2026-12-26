@@ -119,35 +119,39 @@ async function checkLayout(browser, origin, { width, theme, reducedMotion, hidde
     const shot = name => page.screenshot({ path: `${output}/${label}-${name}.png` })
     await settle()
     await shot('dashboard')
-    await qr.click()
-    await page.getByRole('dialog', { name: '扫码订阅' }).waitFor()
-    await page.locator('.qr-body > svg').waitFor()
-    await page.locator('.qr-op-save onepassword-save-button').waitFor()
-    await settle()
-    const qrDialog = page.getByRole('dialog', { name: '扫码订阅' })
-    assert.ok(await qrDialog.evaluate(dialog => {
-      const text = document.createRange()
-      text.selectNodeContents(dialog.querySelector('.qr-description'))
-      const close = dialog.querySelector('button').getBoundingClientRect()
-      return dialog.scrollWidth <= dialog.clientWidth && [...text.getClientRects()].every(rect =>
-        rect.top >= close.bottom || rect.right <= close.left)
-    }), `${label}: QR content fits without overlapping the close button`)
-    await shot('qr')
-    if (width === 320) {
-      const save = qrDialog.locator('onepassword-save-button')
-      await save.locator('#onepassword-info-icon').click()
-      const help = save.getByRole('dialog')
-      await help.waitFor()
-      const [outer, inner] = await Promise.all([qrDialog.boundingBox(), help.boundingBox()])
-      assert.ok(inner.x >= outer.x && inner.x + inner.width <= outer.x + outer.width,
-        `${label}: 1Password help fits inside QR dialog`)
-      await help.locator('button').first().click()
-      await help.waitFor({ state: 'hidden' })
+    // On reopen the SDK is already loaded, but the dialog portal mounts again.
+    for (let attempt = 0; attempt < (width === 320 ? 2 : 1); attempt++) {
+      if (attempt === 0) await qr.click()
+      else await qr.press('Enter')
+      await page.getByRole('dialog', { name: '扫码订阅' }).waitFor()
+      await page.locator('.qr-body > svg').waitFor()
+      await page.locator('.qr-op-save onepassword-save-button').waitFor()
+      await settle()
+      const qrDialog = page.getByRole('dialog', { name: '扫码订阅' })
+      assert.ok(await qrDialog.evaluate(dialog => {
+        const text = document.createRange()
+        text.selectNodeContents(dialog.querySelector('.qr-description'))
+        const close = dialog.querySelector('button').getBoundingClientRect()
+        return dialog.scrollWidth <= dialog.clientWidth && [...text.getClientRects()].every(rect =>
+          rect.top >= close.bottom || rect.right <= close.left)
+      }), `${label}: QR content fits without overlapping the close button`)
+      if (attempt === 0) await shot('qr')
+      if (width === 320) {
+        const save = qrDialog.locator('onepassword-save-button')
+        await save.locator('#onepassword-info-icon').click()
+        const help = save.getByRole('dialog')
+        await help.waitFor()
+        const [outer, inner] = await Promise.all([qrDialog.boundingBox(), help.boundingBox()])
+        assert.ok(inner.x >= outer.x && inner.x + inner.width <= outer.x + outer.width,
+          `${label}: 1Password help fits inside QR dialog`)
+        await help.locator('button').first().click()
+        await help.waitFor({ state: 'hidden' })
+      }
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog', { name: '扫码订阅' }).waitFor({ state: 'hidden' })
+      await settle()
+      assert.equal(await qr.evaluate(element => element === document.activeElement), true, `${label}: QR focus restored`)
     }
-    await page.keyboard.press('Escape')
-    await page.getByRole('dialog', { name: '扫码订阅' }).waitFor({ state: 'hidden' })
-    await settle()
-    assert.equal(await qr.evaluate(element => element === document.activeElement), true, `${label}: QR focus restored`)
     await more.click()
     await page.getByRole('menu').waitFor()
     await settle()

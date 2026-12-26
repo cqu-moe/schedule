@@ -20,9 +20,10 @@ export async function readInitialPage(location: Pick<Location, 'pathname' | 'sea
       const { session, notification_enabled, ...list } = await api.getInitialSubscriptions(page)
       if (session) return { me: session, list, notificationEnabled: notification_enabled }
     } catch (error) {
-      // A provisioning failure must not look like a signed-out account.
-      // Never retry a rejected session or a rate-limited request here.
-      if (apiErrorCode(error) !== 'DEFAULT_SUBSCRIPTIONS_FAILED') throw error
+      // Provisioning and list queries can fail after successful authentication.
+      // Ask /me for a fresh session without reissuing the failed list read.
+      const code = apiErrorCode(error)
+      if (code !== 'DEFAULT_SUBSCRIPTIONS_FAILED' && code !== 'INTERNAL_ERROR') throw error
       return { me: await api.getMe(), list: null }
     }
     // During a rolling deploy the old Worker returns an ordinary list. Discard
