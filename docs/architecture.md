@@ -48,6 +48,7 @@ flowchart LR
 | --- | --- | --- |
 | 订阅来源与格式 | `shared/subscription.ts` | D1 可以保存聚合来源 personal。订阅列表展示个人视图，并继续接受旧视图 ID。配置响应和添加页有各自的呈现顺序 |
 | 日历 JSON 与链接资源 | `shared/calendar.ts`、`shared/calendar-resources.ts` | 下载和网页数据在各自请求时生成，采用相同内容结构。浏览器分享页面使用 /view/:token，页面读取需要 web 权限的 view.json |
+| 外部整周课程 | `services/external-capture.ts`、`shared/calendar.ts` | 教务明确不排时间、星期和节次均为空且教学周有效时，在原 `courses_json` 数组中保存 `kind=week_only` 的教学班。日历读取时分到可选的 `week_courses`，网页按当前教学周合并展示。ICS 和 CSV 只展开有具体时间的记录 |
 | 个人开通 | `shared/personal-setup.ts` | 查询返回持久化进度，开通请求还可能返回 resumed 或 skipped；租约 token 与内部时间戳只在服务中使用 |
 | 外部目录与采集 | `shared/external.ts` | 学期、院系和条目在 RPC 与页面间共用；批量目录以完整分代发布，交互搜索可以截断结果。过期、重选与采集质量是不同字段 |
 | 会话与权益 | `shared/session.ts` | 缺失的绑定状态表示未知，null 额度表示无限；会话检查和浏览器响应分别添加其余字段 |

@@ -49,6 +49,49 @@ function captureError(
 }
 
 describe("buildExternalCaptureResult", () => {
+  const weekly = {
+    courseName: "社会实践", courseCode: "000100", instructorName: "教师甲",
+    teachingWeek: "0000000001", weekDay: null, period: null,
+    notArrangeTimeAndRoom: true, wholeWeekOccupy: false, classNbr: "000100-001",
+    assignTeachingObject: [{ adminClassId: payload.target.id }], selectedStuIds: ["SECRET"],
+  };
+  const captureRows = (rows: unknown[]) => buildExternalCaptureResult(
+    { ...payload, timetable: { ...payload.timetable, classTimetableVOList: rows } },
+    { sourceType: "admin_class", sourceId: payload.target.id },
+  );
+
+  it("retains five week-only classes, without adding calendar occurrences or changing timed UIDs", () => {
+    const classes = ["001", "002", "003", "004", "005"].map(n => ({ ...weekly, classNbr: "000100-" + n }));
+    const only = captureRows([...classes, classes[0]]);
+    expect(only.quality).toBe("complete");
+    expect(only.skippedCount).toBe(0);
+    expect(only.result.icsContent).toBe(EMPTY_ICS);
+    expect(JSON.parse(only.result.coursesJson!)).toEqual(classes.map(row => ({
+      kind: "week_only", name: "社会实践", weeks: [10], instructor: "教师甲",
+      class_number: row.classNbr, course_code: "000100",
+    })));
+    const timed = payload.timetable.classTimetableVOList;
+    const mixed = captureRows([...timed, ...classes]);
+    expect(mixed.quality).toBe("complete");
+    expect(mixed.skippedCount).toBe(0);
+    expect(mixed.result.icsContent).toBe(captureRows(timed).result.icsContent);
+    expect(mixed.result.coursesJson).not.toContain("SECRET");
+  });
+
+  it("still counts incomplete or invalid rows and rejects another target even for week-only classes", () => {
+    const invalid = [
+      { notArrangeTimeAndRoom: undefined }, { notArrangeTimeAndRoom: "true" },
+      { notArrangeTimeAndRoom: false, wholeWeekOccupy: true }, { teachingWeek: "000" },
+      { teachingWeek: "1x" }, { courseName: " " }, { weekDay: 2 }, { period: "11" },
+      { classNbr: "wrong\nvalue" }, { instructorName: 42 },
+    ];
+    const mixed = captureRows([weekly, ...invalid.map(patch => ({ ...weekly, ...patch }))]);
+    expect(mixed.quality).toBe("partial");
+    expect(mixed.skippedCount).toBe(invalid.length);
+    expect(() => captureRows([{ ...weekly, assignTeachingObject: [{ adminClassId: "other" }] }]))
+      .toThrow(ExternalCaptureError);
+  });
+
   it("projects a whitelisted admin-class capture into stable schedule output", () => {
     const captured = buildExternalCaptureResult(payload, {
       sourceType: "admin_class",

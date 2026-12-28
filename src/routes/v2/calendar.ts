@@ -20,7 +20,7 @@ import {
 import { EMPTY_ICS } from "../../services/ics";
 import type { CourseEntry, ExamEntry } from "../../domain/schedule";
 import { errorResponse } from "../../utils/error";
-import type { CalendarData } from "../../../shared/calendar";
+import type { CalendarData, WeekOnlyCourse } from "../../../shared/calendar";
 import { projectPersonalCalendar } from "../../services/personal-calendar-projection";
 import { captureScheduleEvent } from "../../lib/posthog";
 
@@ -138,13 +138,27 @@ function gateFormat(link: ResolvedLink, fmt: LinkFormat): Response | null {
 }
 
 /** Parsed courses/exams, or `null` when either stored JSON is malformed. */
-function parseLinkJson(
-  link: ResolvedLink,
-): { courses: CourseEntry[] | null; exams: ExamEntry[] | null } | null {
+function parseLinkJson(link: ResolvedLink): {
+  courses: CourseEntry[];
+  exams: ExamEntry[];
+  week_courses?: WeekOnlyCourse[];
+} | null {
   try {
+    const stored: (CourseEntry | WeekOnlyCourse)[] = link.coursesJson ? JSON.parse(link.coursesJson) : [];
+    const courses: CourseEntry[] = [];
+    const weekCourses: WeekOnlyCourse[] = [];
+    for (const course of stored) {
+      if ("kind" in course) {
+        if (course.kind !== "week_only") return null;
+        weekCourses.push(course);
+      } else {
+        courses.push(course);
+      }
+    }
     return {
-      courses: link.coursesJson ? (JSON.parse(link.coursesJson) as CourseEntry[]) : null,
-      exams: link.examsJson ? (JSON.parse(link.examsJson) as ExamEntry[]) : null,
+      courses,
+      exams: link.examsJson ? JSON.parse(link.examsJson) : [],
+      ...(weekCourses.length ? { week_courses: weekCourses } : {}),
     };
   } catch {
     return null;
@@ -161,6 +175,7 @@ function buildCalendarData(link: ResolvedLink): CalendarData | null {
     semester_start: semesterStart,
     generated_at: new Date().toISOString(),
     events: generateFormattedEvents(parsed.courses, semesterStart, parsed.exams),
+    week_courses: parsed.week_courses,
   };
 }
 
@@ -267,7 +282,7 @@ app.get(`/:token/${CALENDAR_RESOURCE_NAMES.origin_json}`, rateLimit("UNAUTH_LIMI
     const parsed = parseLinkJson(link);
     if (!parsed) return errorResponse("DATA_CORRUPTED", "存储数据已损坏", 500);
     return new Response(
-      JSON.stringify({ courses: parsed.courses ?? [], exams: parsed.exams ?? [] }),
+      JSON.stringify(parsed),
       {
       headers: {
         "Content-Type": "application/json",

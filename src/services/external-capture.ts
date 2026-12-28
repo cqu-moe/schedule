@@ -1,5 +1,6 @@
 import type { ExternalSourceType } from "../../shared/subscription";
 import type { ExternalImportQuality } from "../../shared/external";
+import type { WeekOnlyCourse } from "../../shared/calendar";
 import type { CourseEntry } from "../domain/schedule";
 import { generateCoursesIcs, mergeIcs } from "./ics";
 import type { SyncResult } from "./sync";
@@ -214,7 +215,7 @@ function parseExternalRow(
   sourceId: string,
   maxSection: number,
   sourceType: ExternalSourceType,
-): CourseEntry[] {
+): (CourseEntry | WeekOnlyCourse)[] {
   if (!isPlainObject(row) || !ownsExternalRow(row, sourceId, sourceType)) {
     throw new ExternalCaptureError(
       "TARGET_MISMATCH",
@@ -225,16 +226,8 @@ function parseExternalRow(
   const name = row.courseName;
   if (!isSafeText(name, MAX_COURSE_TEXT_LENGTH)) return [];
 
-  const dayOfWeek = row.weekDay;
-  if (typeof dayOfWeek !== "number" || !Number.isInteger(dayOfWeek) ||
-      dayOfWeek < 1 || dayOfWeek > 7) {
-    return [];
-  }
-
   const weeks = parseBitmap(row.teachingWeek, MAX_TEACHING_WEEK_BITS);
-  const sessions = parseBitmap(row.period, MAX_PERIOD_BITS);
-  if (weeks.length === 0 || sessions.length === 0) return [];
-  if (sessions.some((session) => session > maxSection)) return [];
+  if (weeks.length === 0) return [];
 
   const lecturer = optionalText(row.instructorName);
   const room = optionalText(row.roomName);
@@ -247,6 +240,27 @@ function parseExternalRow(
   }
 
   const trimmedExperimentName = experimentName.trim();
+  const dayOfWeek = row.weekDay;
+  // Missing time alone is still an incomplete import. Only an explicit school
+  // flag with both coordinates absent identifies a week-only teaching class.
+  if (row.notArrangeTimeAndRoom === true && dayOfWeek == null && row.period == null) {
+    const courseCode = optionalText(row.courseCode)?.trim();
+    const classNumber = optionalText(row.classNbr)?.trim();
+    if (courseCode === undefined || classNumber === undefined) return [];
+    return [{
+      kind: "week_only", name, weeks,
+      ...(courseCode ? { course_code: courseCode } : {}),
+      ...(classNumber ? { class_number: classNumber } : {}),
+      ...(lecturer ? { instructor: lecturer } : {}),
+      ...(trimmedExperimentName ? { experiment_name: trimmedExperimentName } : {}),
+    }];
+  }
+
+  if (typeof dayOfWeek !== "number" || !Number.isInteger(dayOfWeek) ||
+      dayOfWeek < 1 || dayOfWeek > 7) return [];
+  const sessions = parseBitmap(row.period, MAX_PERIOD_BITS);
+  if (!sessions.length || sessions.some((session) => session > maxSection)) return [];
+
   const base = {
     name,
     lecturer,
@@ -339,6 +353,7 @@ export function buildExternalCaptureResult(
   rejectUnsupportedArrays(timetable, "classTimetableVOList");
 
   const courses: CourseEntry[] = [];
+  const weekCourses: WeekOnlyCourse[] = [];
   const seen = new Set<string>();
   const unverifiedItemCount = timetable.unverifiedItemCount === undefined ? 0 : timetable.unverifiedItemCount;
   if (typeof unverifiedItemCount !== "number" || !Number.isSafeInteger(unverifiedItemCount) || unverifiedItemCount < 0 || unverifiedItemCount > 100_000) {
@@ -353,16 +368,17 @@ export function buildExternalCaptureResult(
       continue;
     }
     for (const course of parsed) {
-      const key = courseKey(course);
+      const key = "kind" in course ? JSON.stringify(course) : courseKey(course);
       if (seen.has(key)) continue;
       seen.add(key);
-      courses.push(course);
+      if ("kind" in course) weekCourses.push(course);
+      else courses.push(course);
     }
   }
 
   const quality: ExternalImportQuality = rows.length === 0 && skippedCount === 0
     ? "empty"
-    : courses.length > 0 && skippedCount === 0
+    : skippedCount === 0
       ? "complete"
       : "partial";
   const icsNamespace = `external:${expected.sourceType}:${sourceId}`;
@@ -372,7 +388,7 @@ export function buildExternalCaptureResult(
     sourceName: targetName,
     result: {
       icsContent: buildExternalCoursesIcs(courses, beginDate, icsNamespace),
-      coursesJson: JSON.stringify(courses),
+      coursesJson: JSON.stringify([...courses, ...weekCourses]),
       examsJson: null,
       semesterStart: beginDate,
     },

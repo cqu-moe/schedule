@@ -56,6 +56,53 @@ describe('Calendar silent refresh', () => {
     vi.useRealTimers()
   })
 
+  it('groups week-only classes by course in the visible week and refreshes them independently', async () => {
+    const week_courses = ['001', '002', '003', '004', '005'].map(number => ({
+      kind: 'week_only' as const, name: '社会实践', course_code: '000100',
+      class_number: '000100-' + number, instructor: '任课教师' + number, weeks: [10],
+    }))
+    mockApi.getViewData.mockResolvedValue({ ...schedule(), week_courses })
+    await openCalendar()
+    expect(screen.queryByText('整周')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+    expect(screen.getByText('整周')).toBeInTheDocument()
+    const card = screen.getByRole('button', { name: /社会实践.*第 10 周.*5 个教学班/ })
+    fireEvent.click(card)
+    expect(screen.getByRole('dialog')).toHaveTextContent('未安排具体时间')
+    for (const item of week_courses) {
+      expect(screen.getByText(item.class_number)).toBeInTheDocument()
+      expect(screen.getByText(item.instructor)).toBeInTheDocument()
+    }
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await advance(1)
+    fireEvent.click(screen.getByRole('button', { name: '日' }))
+    expect(screen.getByText('整周')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '月' }))
+    expect(screen.queryByText('整周')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '周' }))
+    expect(screen.getByText('整周')).toBeInTheDocument()
+    mockApi.getViewData.mockResolvedValue(schedule())
+    await advance(6 * HOUR)
+    expect(screen.queryByText('整周')).not.toBeInTheDocument()
+  })
+
+  it('avoids the empty state and separates same-name courses with different codes', async () => {
+    mockApi.getViewData.mockResolvedValue({
+      ...schedule(), events: [],
+      week_courses: ['A', 'B'].map(course_code => ({
+        kind: 'week_only', name: '社会实践', course_code, weeks: [9, 10],
+      })),
+    })
+    await act(async () => {
+      renderWithApp(<Routes><Route path="/view/:token" element={<Calendar />} /></Routes>,
+        { routerEntries: ['/view/week-only'] })
+    })
+    expect(screen.queryByText('这份课表暂无日程')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /社会实践/ })).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: '上一页' }))
+    expect(screen.queryByText('整周')).not.toBeInTheDocument()
+  })
+
   it.each(['visibilitychange', 'pageshow'])(
     'refreshes a restored page on %s, without remounting the calendar', async trigger => {
       await openCalendar()

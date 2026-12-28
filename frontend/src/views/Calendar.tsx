@@ -30,6 +30,7 @@ import { captureScheduleEvent } from '@/lib/posthog'
 import '@/assets/fullcalendar-theme.css'
 import './calendar.css'
 import { CalendarSkeleton } from '@/components/LoadingSkeletons'
+import { WeekCourseRow, type ColoredWeekCourse } from '@/components/WeekCourseRow'
 
 // 课程配色只用设计 token（check:design 禁止硬编码颜色），按首次出现顺序循环分配。
 const COURSE_COLORS = [
@@ -123,6 +124,8 @@ export default function Calendar({ initial }: { initial?: Promise<CalendarData> 
   const [semester, setSemester] = useState('')
   const [semesterStart, setSemesterStart] = useState('')
   const [events, setEvents] = useState<EventInput[]>([])
+  const [weekCourses, setWeekCourses] = useState<ColoredWeekCourse[]>([])
+  const [isTimeGrid, setIsTimeGrid] = useState(true)
   const [currentWeek, setCurrentWeek] = useState<number | null>(null)
   const [showDetail, setShowDetail] = useState(false)
   const [selectedEvent, setSelectedEvent] = useState<SelectedEvent | null>(null)
@@ -172,7 +175,7 @@ export default function Calendar({ initial }: { initial?: Promise<CalendarData> 
         const data = await (!background && reloadNonce === 0 && initial ? initial : api.getViewData(token))
         if (cancelled) return
         // generated_at changes on every response, even when the schedule is identical.
-        const content = JSON.stringify([data.semester, data.semester_start, data.events])
+        const content = JSON.stringify([data.semester, data.semester_start, data.events, data.week_courses])
         if (content !== currentContent) {
           if (currentContent && document.visibilityState === 'visible' &&
             !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -198,6 +201,9 @@ export default function Calendar({ initial }: { initial?: Promise<CalendarData> 
               ),
             ),
           )
+          setWeekCourses((data.week_courses ?? []).map(course => ({
+            ...course, color: getCourseColor(course.name),
+          })))
         }
         setError(null)
         captureScheduleEvent('schedule_action_finished', {
@@ -214,6 +220,7 @@ export default function Calendar({ initial }: { initial?: Promise<CalendarData> 
         if (code === 'FORMAT_NOT_ALLOWED' || code === 'NOT_FOUND' || status === 403 || status === 404) {
           currentContent = ''
           setEvents([])
+          setWeekCourses([])
           setShowDetail(false)
           setSelectedEvent(null)
         }
@@ -304,6 +311,7 @@ export default function Calendar({ initial }: { initial?: Promise<CalendarData> 
   }, [])
 
   const handleDatesSet = useCallback((arg: DatesSetArg) => {
+    setIsTimeGrid(arg.view.type === 'timeGridWeek' || arg.view.type === 'timeGridDay')
     setCurrentWeek(getSemesterWeek(arg.view.calendar.getDate(), semesterStartRef.current))
   }, [])
 
@@ -400,7 +408,7 @@ export default function Calendar({ initial }: { initial?: Promise<CalendarData> 
         />
       ) : (
         <div className="cal-calendar" ref={calendarContainerRef}>
-          {events.length === 0 && (
+          {events.length === 0 && weekCourses.length === 0 && (
             <div className="cal-empty">
               <PageState
                 state="empty"
@@ -410,6 +418,9 @@ export default function Calendar({ initial }: { initial?: Promise<CalendarData> 
             </div>
           )}
           {calendar}
+          {isTimeGrid && currentWeek !== null && weekCourses.length > 0 && (
+            <WeekCourseRow week={currentWeek} courses={weekCourses} />
+          )}
         </div>
       )}
 
