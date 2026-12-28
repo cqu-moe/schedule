@@ -19,6 +19,51 @@ const subscriptions = ['我的全部课表', '我的课程', '我的考试', '�
   sync_error_code: null, sync_error_message: null, manual_refresh_at: null,
   created_at: '2026-09-01T00:00:00Z', updated_at: '2026-10-19T02:00:00Z', links,
 }))
+subscriptions.push({
+  ...subscriptions[3], id: 'sub-new', source_name: '首次同步班级', source_version: 1,
+  external_state: 'active', last_synced_at: null, sync_status: 'running', sync_run_id: 'initial-sync',
+})
+
+async function checkUnavailableActions(page, label) {
+  const row = page.locator('.dash-card').filter({ hasText: '首次同步班级' })
+  const hint = row.getByRole('tooltip')
+  assert.equal(await hint.isVisible(), false, `${label}: no permanent link notice`)
+  const wrapped = await page.locator('.dash-card-title, .dash-card-sub').evaluateAll(lines =>
+    lines.filter(line => {
+      const centers = Array.from(line.children, child => {
+        const rect = child.getBoundingClientRect()
+        return rect.y + rect.height / 2
+      })
+      return Math.max(...centers) - Math.min(...centers) > 1
+    }).map(line => line.textContent))
+  assert.deepEqual(wrapped, [], `${label}: short names and sync dates fit on their respective lines`)
+
+  await row.scrollIntoViewIfNeeded()
+  const height = (await row.boundingBox()).height
+  const buttons = await row.locator('button:disabled').all()
+  assert.equal(buttons.length, 4)
+  for (const button of buttons) {
+    // A native disabled button ignores input. Hit its visual center like a real pointer.
+    const box = await button.boundingBox()
+    const x = box.x + box.width / 2, y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await hint.waitFor({ timeout: 2000 })
+    await page.mouse.move(1, 1)
+    await hint.waitFor({ state: 'hidden', timeout: 2000 })
+    await page.mouse.click(x, y)
+    await page.mouse.move(1, 1)
+    assert.ok(await hint.isVisible(), `${label}: click keeps the disabled reason open`)
+    assert.equal((await row.boundingBox()).height, height)
+    await page.keyboard.press('Escape')
+    await hint.waitFor({ state: 'hidden', timeout: 2000 })
+    await page.mouse.click(1, 1)
+  }
+  await row.getByRole('group', { name: '首次同步班级的课表链接' }).focus()
+  await hint.waitFor({ timeout: 2000 })
+  await page.keyboard.press('Escape')
+  await hint.waitFor({ state: 'hidden', timeout: 2000 })
+  assert.equal(await page.getByRole('dialog').count(), 0)
+}
 
 async function checkLayout(browser, origin, { width, theme, reducedMotion, hiddenScrollbars }) {
   const label = `${width}-${theme}-${reducedMotion}-${hiddenScrollbars ? 'hidden' : 'visible'}`
@@ -119,6 +164,7 @@ async function checkLayout(browser, origin, { width, theme, reducedMotion, hidde
     const shot = name => page.screenshot({ path: `${output}/${label}-${name}.png` })
     await settle()
     await shot('dashboard')
+    await checkUnavailableActions(page, label)
     // On reopen the SDK is already loaded, but the dialog portal mounts again.
     for (let attempt = 0; attempt < (width === 320 ? 2 : 1); attempt++) {
       if (attempt === 0) await qr.click()

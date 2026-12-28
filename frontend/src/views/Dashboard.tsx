@@ -38,6 +38,7 @@ import {
 import api from '@/api'
 import { AUTH_BASE_URL, authCquBindUrl } from '@/config/auth'
 import FirstSyncNotice from '@/components/FirstSyncNotice'
+import SubscriptionActions from '@/components/SubscriptionActions'
 import SyncActionButton from '@/components/SyncActionButton'
 import QrcodeModal, { preloadSaveButton } from '@/components/QrcodeModal'
 import ShareLinksDialog from '@/components/ShareLinksDialog'
@@ -710,6 +711,9 @@ export default function Dashboard() {
           <ul className="dash-list" aria-label="课表订阅">
             {enrichedSubs.map(item => {
               const { sub, defaultLink: link, action } = item
+              const linksDisabled = firstSyncLinkUnavailable(sub)
+              const hintId = linksDisabled && link ? `link-hint-${sub.id}` : undefined
+              const hintTrigger = hintId && { role: 'group', tabIndex: 0, 'aria-describedby': hintId }
               return <li className={sub.source_version === 1 ? 'dash-card dash-external-card' : 'dash-card'} key={sub.id}>
                 <div className="dash-card-info">
                   <div className="dash-card-title">
@@ -723,13 +727,14 @@ export default function Dashboard() {
                     {sub.session_name && (
                       <span className="dash-semester">{sub.session_name}</span>
                     )}
-                    {sub.external_state === 'reselecting' && <span className="dash-sync-meta">原链接地址保留，同步成功前保持停用</span>}
                     {sub.external_state !== 'reselecting' && sub.import_quality === 'partial' && <span className="dash-sync-error">部分内容未导入（{sub.skipped_count ?? 0} 项）</span>}
                     {sub.external_state !== 'reselecting' && sub.import_quality === 'empty' && <span className="dash-sync-meta">当前学期暂无课表安排</span>}
-                    {syncErrorMessage(sub) ? (
+                    {sub.external_state === 'expired' ? (
+                      <span className="dash-sync-error">教学班已过期</span>
+                    ) : syncErrorMessage(sub) ? (
                       <>
                         <span className="dash-sync-error">
-                          {sub.external_state === 'expired' ? '教学班已过期' : '同步失败'}{sub.source_version === 1 || !isFirstSyncCard(sub) ? `：${syncErrorMessage(sub)}` : ''}
+                          同步失败{sub.source_version === 1 || !isFirstSyncCard(sub) ? `：${syncErrorMessage(sub)}` : ''}
                           {sub.sync_error_code === 'NEEDS_REAUTH' && (
                             <a href={repairBindHref}>重新绑定重庆大学统一认证账号</a>
                           )}
@@ -747,7 +752,9 @@ export default function Dashboard() {
                       sub.sync_status === 'success' &&
                       sub.last_synced_at ? (
                       <span className="dash-sync-meta">刚刚同步</span>
-                    ) : sub.external_state === 'reselecting' ? null : sub.last_synced_at ? (
+                    ) : sub.external_state === 'reselecting' ? (
+                      <span className="dash-sync-meta">等待重新同步</span>
+                    ) : sub.last_synced_at ? (
                       <span className="dash-sync-meta">
                         同步于 {formatDate(sub.last_synced_at)}
                       </span>
@@ -756,10 +763,7 @@ export default function Dashboard() {
                     )}
                   </div>
                 </div>
-                <div className="dash-card-actions">
-                  {sub.source_version === 1 && firstSyncLinkUnavailable(sub) && <p id={`external-links-${sub.id}`} className="dash-external-link-notice">
-                    {sub.external_state === 'expired' ? '教学班已过期，请重新选择教学班。' : '课表暂不可用，请等待同步成功。'}全部公共链接暂时停用。
-                  </p>}
+                <SubscriptionActions hintId={hintId} sub={sub}>
                   <div className="dash-sync-controls">
                     {sub.user_id === session.user?.id && sub.source_version === 1 && sub.source_type === 'course'
                       && !sub.is_personal && sub.sync_status !== 'queued' && sub.sync_status !== 'running'
@@ -773,6 +777,7 @@ export default function Dashboard() {
                         </Button>
                       )}
                     <SyncActionButton
+                      hintId={action.disabled ? hintId : undefined}
                       state={action.state}
                       labels={{
                         idle: action.hint ?? '同步',
@@ -785,8 +790,8 @@ export default function Dashboard() {
                     />
                   </div>
                   {link && (
-                    <div className="dash-main-actions" aria-describedby={sub.source_version === 1 && firstSyncLinkUnavailable(sub) ? `external-links-${sub.id}` : undefined}>
-                      {!firstSyncLinkUnavailable(sub) ? (
+                    <div className="dash-main-actions" {...hintTrigger} aria-label={hintId && `${sub.source_name}的课表链接`}>
+                      {!linksDisabled ? (
                         <Button asChild size="default">
                           <a
                             href={buildLinkUrl(session.publicUrl, link.token, 'web')}
@@ -802,10 +807,9 @@ export default function Dashboard() {
                       ) : (
                         <Button
                           size="default"
-                          title="网页预览"
                           aria-label={`查看课表：${sub.source_name}`}
                           disabled
-                          aria-describedby={sub.source_version === 1 ? `external-links-${sub.id}` : undefined}
+                          aria-describedby={hintId}
                         >
                           <ExternalLink aria-hidden="true" />
                           查看课表
@@ -814,7 +818,7 @@ export default function Dashboard() {
                       <ActionButton
                         variant="outline"
                         idleIcon={Copy}
-                        title={`复制日历订阅链接：${sub.source_name}`}
+                        title={linksDisabled ? undefined : `复制日历订阅链接：${sub.source_name}`}
                         state={copyFeedback.stateOf(sub.id)}
                         labels={{
                           idle: '复制链接',
@@ -822,27 +826,29 @@ export default function Dashboard() {
                           success: '已复制',
                           error: '复制失败',
                         }}
-                        disabled={firstSyncLinkUnavailable(sub)}
-                        aria-describedby={sub.source_version === 1 && firstSyncLinkUnavailable(sub) ? `external-links-${sub.id}` : undefined}
+                        disabled={linksDisabled}
+                        aria-describedby={hintId}
                         onClick={(event) => handleCopyIcs(event.currentTarget, item)}
                       />
                     </div>
                   )}
                   <div className="dash-secondary-actions">
                     {link && (
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        title="二维码"
-                        aria-label={`${sub.source_name}二维码`}
-                        disabled={firstSyncLinkUnavailable(sub)}
-                        aria-describedby={sub.source_version === 1 && firstSyncLinkUnavailable(sub) ? `external-links-${sub.id}` : undefined}
-                        onPointerEnter={preloadSaveButton}
-                        onFocus={preloadSaveButton}
-                        onClick={() => openQrModal(item)}
-                      >
-                        <QrCode />
-                      </Button>
+                      <span className="dash-qr-action" {...hintTrigger} aria-label={hintId && `${sub.source_name}的扫码订阅`}>
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          title={linksDisabled ? undefined : '二维码'}
+                          aria-label={`${sub.source_name}二维码`}
+                          disabled={linksDisabled}
+                          aria-describedby={hintId}
+                          onPointerEnter={linksDisabled ? undefined : preloadSaveButton}
+                          onFocus={preloadSaveButton}
+                          onClick={() => openQrModal(item)}
+                        >
+                          <QrCode />
+                        </Button>
+                      </span>
                     )}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -868,8 +874,8 @@ export default function Dashboard() {
                           }}
                         >
                           {link &&
-                            (['ics', 'data_json', 'origin_json', 'csv'] as const).map((fmt) => sub.source_version === 1 && firstSyncLinkUnavailable(sub) ? (
-                              <DropdownMenuItem key={fmt} disabled>
+                            (['ics', 'data_json', 'origin_json', 'csv'] as const).map((fmt) => sub.source_version === 1 && linksDisabled ? (
+                              <DropdownMenuItem key={fmt} disabled aria-describedby={hintId}>
                                 <Download />下载 {DOWNLOAD_LABELS[fmt]}
                               </DropdownMenuItem>
                             ) : (
@@ -903,7 +909,7 @@ export default function Dashboard() {
                       )}
                     </DropdownMenu>
                   </div>
-                </div>
+                </SubscriptionActions>
               </li>
             })}
           </ul>

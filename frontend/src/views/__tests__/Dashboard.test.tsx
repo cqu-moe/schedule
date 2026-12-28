@@ -408,9 +408,26 @@ describe('Dashboard view (v2)', () => {
   it('keeps new external links unavailable before first successful capture', async () => {
     await mountDashboard([mockSubscription({ source_type: 'admin_class', source_version: 1, is_personal: false,
       source_name: '首次行政班', last_synced_at: null, sync_status: 'error', sync_error_message: '学校暂时不可用', links: [defaultLink()] })])
-    expect(screen.getByRole('button', { name: '查看课表：首次行政班' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '复制链接' })).toBeDisabled()
+    const reason = '首次同步成功后即可查看和分享。'
+    for (const name of ['查看课表：首次行政班', '复制链接', '首次行政班二维码']) {
+      const control = screen.getByRole('button', { name })
+      expect(control).toBeDisabled()
+      expect(control).toHaveAccessibleDescription(reason)
+    }
+    expect(screen.getByText(reason)).not.toBeVisible()
     expect(screen.getByText('同步失败：学校暂时不可用')).toBeInTheDocument()
+    const group = screen.getByRole('group', { name: '首次行政班的课表链接' })
+    fireEvent.click(group)
+    expect(screen.getByText(reason)).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByText(reason)).not.toBeVisible()
+    expect(group).toHaveFocus()
+    fireEvent.click(group)
+    expect(screen.getByText(reason)).toBeVisible()
+    await userEvent.click(screen.getByRole('heading', { name: '首次行政班' }))
+    expect(screen.getByText(reason)).not.toBeVisible()
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
+    expect(mockApi.refreshSubscription).not.toHaveBeenCalled()
   })
 
   it('shows retained external snapshot time alongside a refresh failure', async () => {
@@ -731,6 +748,9 @@ describe('Dashboard view (v2)', () => {
   it.each(['expired', 'reselecting'] as const)('keeps every download unavailable for a %s teaching class', async (external_state) => {
     await mountDashboard([mockSubscription({ source_type: 'course', source_version: 1, is_personal: false,
       external_state, sync_status: external_state === 'reselecting' ? 'queued' : 'idle', links: [defaultLink()] })])
+    expect(screen.getByRole('button', { name: '复制链接' })).toHaveAccessibleDescription(
+      external_state === 'expired' ? '教学班已过期，重新选择并同步后即可恢复公共链接。' : '重新同步成功后，原公共链接将恢复可用。',
+    )
     await userEvent.click(screen.getByRole('button', { name: /的更多操作$/ }))
     const menu = await screen.findByRole('menu')
     for (const item of within(menu).getAllByRole('menuitem', { name: /^下载 / })) {
@@ -739,7 +759,6 @@ describe('Dashboard view (v2)', () => {
       expect(item.querySelector('a')).toBeNull()
     }
     expect(within(menu).getByRole('menuitem', { name: '管理共享链接' })).not.toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByText(/全部公共链接暂时停用/)).toBeInTheDocument()
   })
 
   it('opens the share links dialog from the more menu', async () => {

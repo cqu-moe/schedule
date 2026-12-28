@@ -5,10 +5,10 @@ import { RefreshCw } from 'lucide-react'
 type SyncActionButtonProps = Pick<
   ComponentProps<typeof ActionButton>,
   'state' | 'labels' | 'disabled' | 'onClick'
->
+> & { hintId?: string }
 
 /** Size the shared control to its current label without changing its state feedback. */
-export default function SyncActionButton(props: SyncActionButtonProps) {
+export default function SyncActionButton({ hintId, ...props }: SyncActionButtonProps) {
   const measureRef = useRef<HTMLSpanElement>(null)
   const [width, setWidth] = useState<number>()
   const label = props.labels[props.state]
@@ -24,7 +24,11 @@ export default function SyncActionButton(props: SyncActionButtonProps) {
   }, [label])
 
   return (
-    <span className="dash-sync-action" style={{ width }}>
+    <span
+      className="dash-sync-action"
+      style={{ width }}
+      {...(hintId && { role: 'group', tabIndex: 0, 'aria-label': label, 'aria-describedby': hintId })}
+    >
       {/* A non-interactive sizing copy follows the shared button's font and padding. */}
       <Button asChild variant="outline" className="dash-sync-measure">
         <span ref={measureRef} aria-hidden="true" inert>
@@ -34,7 +38,7 @@ export default function SyncActionButton(props: SyncActionButtonProps) {
           </span>
         </span>
       </Button>
-      <ActionButton {...props} idleIcon={RefreshCw} variant="outline" className="dash-sync-button" />
+      <ActionButton {...props} aria-describedby={hintId} idleIcon={RefreshCw} variant="outline" className="dash-sync-button" />
     </span>
   )
 }

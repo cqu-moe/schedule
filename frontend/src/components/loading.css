@@ -176,21 +176,19 @@
   }
 }
 @media (min-width: 1100px) {
-  .dash-list {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: var(--space-6);
-  }
   .dash-list > .dash-card {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-6);
     padding: var(--space-6);
   }
+  .dash-card-info {
+    flex: 1 1 15rem;
+  }
   .dash-card-actions {
-    margin: 0;
+    margin-block: 0;
+    margin-inline-start: auto;
     padding: 0;
     border: 0;
     justify-content: flex-end;
