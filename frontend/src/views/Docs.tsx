@@ -27,6 +27,7 @@ const jsonFields = [
   { name: 'events[].start_time', type: 'string', desc: '开始时间，ISO 8601 含时区' },
   { name: 'events[].end_time', type: 'string', desc: '结束时间，ISO 8601 含时区' },
   { name: 'events[].week', type: 'int|null', desc: '教学周次；考试为 null' },
+  { name: 'week_courses', type: 'array', desc: '可选。仅按教学周安排的课程，按教学班分列' },
 ]
 
 function Token() {
@@ -183,6 +184,12 @@ function DocsBody() {
           </code>
           <p className="docs-card-text">
             将周次展开为具体日期的事件列表，适合程序化处理或导入 Notion 等工具。
+          </p>
+          <p className="docs-card-text">
+            外部课表中只安排教学周的课程显示在网页底部的「整周」行。原始和格式化 JSON
+            都保留课程名（name）和周次（weeks），记录类型（kind）为 week_only。
+            教务提供时还包括课程代码（course_code）、教学班号（class_number）、教师（instructor）和实验项目（experiment_name）。
+            ICS 和 CSV 只导出有具体时间的日程。
           </p>
           <Table className="docs-fields-table">
             <TableHeader>

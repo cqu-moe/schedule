@@ -343,6 +343,40 @@ describe("default (all-format) link", () => {
     expect(view.events[3]).toMatchObject({ instructor: null, day_of_week: null, week: null });
   });
 
+  it("keeps week-only classes outside timed events across calendar formats", async () => {
+    const weekly = { kind: "week_only", name: "社会实践", weeks: [10], class_number: "000100-001" };
+    const sid = await insertSub({
+      sourceType: "admin_class", sourceVersion: 1, lastSyncedAt: new Date().toISOString(),
+      coursesJson: JSON.stringify([...COURSES, weekly]), examsJson: null,
+    });
+    const token = await insertLink(sid, [...LINK_FORMATS]);
+    const app = buildApp();
+    for (const resource of ["view.json", "data.json"]) {
+      const body = await (await app.request(`/${token}/${resource}`)).json<CalendarData>();
+      expect(body.week_courses).toEqual([weekly]);
+      expect(body.events.map(event => event.name)).toEqual(Array(3).fill("高等数学"));
+    }
+    expect(await (await app.request(`/${token}/origin.json`)).json()).toEqual({
+      courses: COURSES, exams: [], week_courses: [weekly],
+    });
+    const csv = await (await app.request(`/${token}/data.csv`)).text();
+    expect(csv).toContain("高等数学");
+    expect(csv).not.toContain("社会实践");
+  });
+
+  it.each([{ weeks: null }, { weeks: [0] }, { name: 3 }, { instructor: {} }])(
+    "rejects malformed week-only snapshots before rendering %j", async patch => {
+      const sid = await insertSub({
+        sourceType: "admin_class", sourceVersion: 1, lastSyncedAt: new Date().toISOString(),
+        coursesJson: JSON.stringify([{ kind: "week_only", name: "社会实践", weeks: [10], ...patch }]),
+      });
+      const token = await insertLink(sid, ["web"]);
+      const response = await buildApp().request(`/${token}/view.json`);
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({ detail: { error: { code: "DATA_CORRUPTED" } } });
+    },
+  );
+
   it("both JSON formats normalise a missing semester_start to an empty string", async () => {
     const sid = await insertSub({ semesterStart: null, sessionName: null });
     const token = await insertLink(sid, [...LINK_FORMATS], { token: "no-semester" });

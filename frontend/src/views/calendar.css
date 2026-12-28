@@ -6,6 +6,93 @@
 
 .cal-calendar {
   min-width: 0;
+  --cal-axis-width: 3rem;
+}
+
+.cal-calendar .fc-timegrid-slot-label-cushion {
+  min-width: var(--cal-axis-width);
+}
+
+.cal-week-row {
+  display: grid;
+  grid-template-columns: var(--cal-axis-width) minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-top: 0;
+  font-size: var(--text-xs);
+}
+
+.cal-week-label {
+  align-self: center;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.cal-week-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-inline-start: 1px solid var(--border);
+}
+
+.cal-week-card {
+  height: auto;
+  min-height: 2.75rem;
+  justify-content: space-between;
+  padding: var(--space-2);
+  color: var(--foreground);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.5;
+  border-radius: var(--radius-sm);
+  border-inline-start: 3px solid var(--event-color);
+  background: color-mix(in srgb, var(--event-color) 12%, var(--background));
+  box-shadow: var(--shadow-card);
+}
+
+.cal-week-card strong {
+  display: block;
+  font-weight: 600;
+}
+
+.cal-week-heading {
+  text-align: start;
+  padding-inline-end: var(--space-10);
+}
+
+.cal-week-card strong,
+.cal-week-title {
+  text-wrap: balance;
+}
+
+.cal-week-card strong,
+.cal-week-title,
+.cal-week-project {
+  overflow-wrap: anywhere;
+}
+
+.cal-week-classes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-week-classes li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.cal-week-classes li + li {
+  border-top: 1px solid var(--border);
 }
 
 .cal-detail {

@@ -14,7 +14,7 @@ export type {
   ExternalItem as SearchResult,
   ExternalSession,
 } from '../../../shared/external'
-export type { CalendarData, FormattedEvent } from '../../../shared/calendar'
+export type { CalendarData, FormattedEvent, WeekOnlyCourse } from '../../../shared/calendar'
 export type { ExternalSourceType, LinkFormat, PublicSourceType as SourceType } from '../../../shared/subscription'
 export type {
   DefaultSubscriptionsResponse,

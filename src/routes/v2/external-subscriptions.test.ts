@@ -123,7 +123,10 @@ describe("new external subscription first capture", () => {
     app.capture.mockResolvedValue(successfulCapture([{
       courseName: "自动更新课程", instructorName: "测试教师", roomName: "DS1002", weekDay: 2,
       teachingWeek: "11", period: "11000000000000", assignTeachingObject: [{ adminClassId: TARGET.id }],
-    }]));
+    }, ...["001", "002", "003", "004", "005"].map(number => ({
+      courseName: "社会实践", teachingWeek: "0000000001", notArrangeTimeAndRoom: true,
+      classNbr: "000100-" + number, assignTeachingObject: [{ adminClassId: TARGET.id }],
+    }))]));
     let cronMessages: Array<{ body: ScheduleSyncMessage; delaySeconds: number }> = [];
     const sendBatch = vi.fn(async (messages: Array<{ body: ScheduleSyncMessage }>) => {
       cronMessages = messages;
@@ -168,12 +171,17 @@ describe("new external subscription first capture", () => {
     const calendar = await (await readCalendar(created.links[0].token)).text();
     expect(calendar).toContain("SUMMARY:自动更新课程");
     expect(calendar).not.toContain("SUMMARY:电路基础");
+    expect(calendar).not.toContain("社会实践");
+    const view = await app.request(`/calendar/${created.links[0].token}/view.json`);
+    expect((await view.json<any>()).week_courses).toHaveLength(5);
     expect(await env.DB.prepare(
-      "SELECT sync_trigger,manual_refresh_at,sync_error_code FROM subscriptions WHERE id=?",
+      "SELECT sync_trigger,manual_refresh_at,sync_error_code,import_quality,skipped_count FROM subscriptions WHERE id=?",
     ).bind(created.id).first()).toEqual({
       sync_trigger: "cron",
       manual_refresh_at: null,
       sync_error_code: null,
+      import_quality: "complete",
+      skipped_count: 0,
     });
     expect(cronMessage.ack).toHaveBeenCalledOnce();
     expect(app.testEnv.AUTH.getCquTicket).not.toHaveBeenCalled();

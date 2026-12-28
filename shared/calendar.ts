@@ -13,10 +13,22 @@ export interface FormattedEvent {
   experiment_name?: string;
 }
 
+/** 教务明确不排时间的教学班。周次只用于显示，不代表占用整周。 */
+export interface WeekOnlyCourse {
+  kind: "week_only";
+  name: string;
+  weeks: number[];
+  course_code?: string;
+  class_number?: string;
+  instructor?: string;
+  experiment_name?: string;
+}
+
 /** 两个 JSON 端点共用的载荷元数据；字段可空性以生产者实际输出为准。 */
 export interface CalendarData {
   semester: string;
   semester_start: string;
   generated_at: string;
   events: FormattedEvent[];
+  week_courses?: WeekOnlyCourse[];
 }

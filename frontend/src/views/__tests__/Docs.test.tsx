@@ -25,6 +25,7 @@ describe('Docs', () => {
     expect(screen.getAllByText('GET')).toHaveLength(5)
     expect(screen.getByText('semester')).toBeInTheDocument()
     expect(screen.getByText('events[].week')).toBeInTheDocument()
+    expect(screen.getByText('week_courses')).toBeInTheDocument()
     expect(screen.getByText('教学周次；考试为 null')).toBeInTheDocument()
   })
 
