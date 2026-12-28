@@ -137,6 +137,14 @@ function gateFormat(link: ResolvedLink, fmt: LinkFormat): Response | null {
   return null;
 }
 
+function validWeekCourse(course: WeekOnlyCourse): boolean {
+  return course.kind === "week_only" && typeof course.name === "string" && !!course.name.trim() &&
+    Array.isArray(course.weeks) && course.weeks.length > 0 &&
+    course.weeks.every(week => Number.isInteger(week) && week >= 1 && week <= 64) &&
+    [course.course_code, course.class_number, course.instructor, course.experiment_name]
+      .every(value => value === undefined || typeof value === "string");
+}
+
 /** Parsed courses/exams, or `null` when either stored JSON is malformed. */
 function parseLinkJson(link: ResolvedLink): {
   courses: CourseEntry[];
@@ -149,7 +157,7 @@ function parseLinkJson(link: ResolvedLink): {
     const weekCourses: WeekOnlyCourse[] = [];
     for (const course of stored) {
       if ("kind" in course) {
-        if (course.kind !== "week_only") return null;
+        if (!validWeekCourse(course)) return null;
         weekCourses.push(course);
       } else {
         courses.push(course);

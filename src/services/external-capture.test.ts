@@ -66,6 +66,7 @@ describe("buildExternalCaptureResult", () => {
     expect(only.quality).toBe("complete");
     expect(only.skippedCount).toBe(0);
     expect(only.result.icsContent).toBe(EMPTY_ICS);
+    expect(only.courses).toEqual(JSON.parse(only.result.coursesJson!));
     expect(JSON.parse(only.result.coursesJson!)).toEqual(classes.map(row => ({
       kind: "week_only", name: "社会实践", weeks: [10], instructor: "教师甲",
       class_number: row.classNbr, course_code: "000100",

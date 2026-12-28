@@ -25,7 +25,7 @@ export interface ExternalCaptureResult {
   result: SyncResult;
   quality: ExternalImportQuality;
   skippedCount: number;
-  courses: CourseEntry[];
+  courses: (CourseEntry | WeekOnlyCourse)[];
 }
 
 export class ExternalCaptureError extends Error {
@@ -352,8 +352,7 @@ export function buildExternalCaptureResult(
   }
   rejectUnsupportedArrays(timetable, "classTimetableVOList");
 
-  const courses: CourseEntry[] = [];
-  const weekCourses: WeekOnlyCourse[] = [];
+  const courses: (CourseEntry | WeekOnlyCourse)[] = [];
   const seen = new Set<string>();
   const unverifiedItemCount = timetable.unverifiedItemCount === undefined ? 0 : timetable.unverifiedItemCount;
   if (typeof unverifiedItemCount !== "number" || !Number.isSafeInteger(unverifiedItemCount) || unverifiedItemCount < 0 || unverifiedItemCount > 100_000) {
@@ -371,8 +370,7 @@ export function buildExternalCaptureResult(
       const key = "kind" in course ? JSON.stringify(course) : courseKey(course);
       if (seen.has(key)) continue;
       seen.add(key);
-      if ("kind" in course) weekCourses.push(course);
-      else courses.push(course);
+      courses.push(course);
     }
   }
 
@@ -382,13 +380,14 @@ export function buildExternalCaptureResult(
       ? "complete"
       : "partial";
   const icsNamespace = `external:${expected.sourceType}:${sourceId}`;
+  const timedCourses = courses.filter((course): course is CourseEntry => !("kind" in course));
 
   return {
     session: { id: sessionId, name: sessionName, beginDate },
     sourceName: targetName,
     result: {
-      icsContent: buildExternalCoursesIcs(courses, beginDate, icsNamespace),
-      coursesJson: JSON.stringify([...courses, ...weekCourses]),
+      icsContent: buildExternalCoursesIcs(timedCourses, beginDate, icsNamespace),
+      coursesJson: JSON.stringify(courses),
       examsJson: null,
       semesterStart: beginDate,
     },

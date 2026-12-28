@@ -364,6 +364,19 @@ describe("default (all-format) link", () => {
     expect(csv).not.toContain("社会实践");
   });
 
+  it.each([{ weeks: null }, { weeks: [0] }, { name: 3 }, { instructor: {} }])(
+    "rejects malformed week-only snapshots before rendering %j", async patch => {
+      const sid = await insertSub({
+        sourceType: "admin_class", sourceVersion: 1, lastSyncedAt: new Date().toISOString(),
+        coursesJson: JSON.stringify([{ kind: "week_only", name: "社会实践", weeks: [10], ...patch }]),
+      });
+      const token = await insertLink(sid, ["web"]);
+      const response = await buildApp().request(`/${token}/view.json`);
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({ detail: { error: { code: "DATA_CORRUPTED" } } });
+    },
+  );
+
   it("both JSON formats normalise a missing semester_start to an empty string", async () => {
     const sid = await insertSub({ semesterStart: null, sessionName: null });
     const token = await insertLink(sid, [...LINK_FORMATS], { token: "no-semester" });

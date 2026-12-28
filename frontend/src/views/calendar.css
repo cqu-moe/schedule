@@ -66,6 +66,11 @@
 .cal-week-card strong,
 .cal-week-title {
   text-wrap: balance;
+}
+
+.cal-week-card strong,
+.cal-week-title,
+.cal-week-project {
   overflow-wrap: anywhere;
 }
 

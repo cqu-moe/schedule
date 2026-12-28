@@ -7,16 +7,19 @@ import type { WeekOnlyCourse } from '@/types/api'
 
 export type ColoredWeekCourse = WeekOnlyCourse & { color: string }
 
+// Only a known class number can join rows from several teachers.
+type Classes = Map<string | number, Set<string>>
+
 function groupCourses(courses: ColoredWeekCourse[], week: number) {
-  const groups = new Map<string, { course: ColoredWeekCourse; classes: Map<string, Set<string>> }>()
+  const groups = new Map<string, { course: ColoredWeekCourse; classes: Classes }>()
   for (const course of courses) {
     if (!course.weeks.includes(week)) continue
     const key = JSON.stringify([course.course_code, course.name, course.experiment_name])
-    const group = groups.get(key) ?? { course, classes: new Map<string, Set<string>>() }
-    const number = course.class_number ?? ''
-    const teachers = group.classes.get(number) ?? new Set<string>()
+    const group = groups.get(key) ?? { course, classes: new Map<string | number, Set<string>>() }
+    const classKey = course.class_number ?? group.classes.size
+    const teachers = group.classes.get(classKey) ?? new Set<string>()
     if (course.instructor) teachers.add(course.instructor)
-    group.classes.set(number, teachers)
+    group.classes.set(classKey, teachers)
     groups.set(key, group)
   }
   return groups
@@ -40,7 +43,7 @@ export function WeekCourseRow({ week, courses }: { week: number; courses: Colore
               >
                 <span>
                   <strong>{course.name}</strong>
-                  第 {week} 周{classes.size > 1 && !classes.has('') && ` · ${classes.size} 个教学班`}
+                  第 {week} 周{classes.size > 1 && ` · ${classes.size} 个教学班`}
                 </span>
                 <ChevronRight aria-hidden />
               </Button>
@@ -50,11 +53,11 @@ export function WeekCourseRow({ week, courses }: { week: number; courses: Colore
                 <DialogTitle className="cal-week-title">{course.name}</DialogTitle>
                 <DialogDescription>第 {week} 周 · 教务未安排具体时间</DialogDescription>
               </DialogHeader>
-              {course.experiment_name && <p>{course.experiment_name}</p>}
+              {course.experiment_name && <p className="cal-week-project">{course.experiment_name}</p>}
               <ul className="cal-week-classes">
-                {Array.from(classes, ([number, teachers]) => (number || teachers.size > 0) && (
-                  <li key={number}>
-                    {number && <span><span className="sr-only">教学班号</span>{number}</span>}
+                {Array.from(classes, ([classKey, teachers]) => (
+                  <li key={JSON.stringify(classKey)}>
+                    <span><span className="sr-only">教学班号</span>{typeof classKey === 'string' ? classKey : '未提供班号'}</span>
                     {teachers.size > 0 && <span><span className="sr-only">任课教师</span>{[...teachers].join('、')}</span>}
                   </li>
                 ))}

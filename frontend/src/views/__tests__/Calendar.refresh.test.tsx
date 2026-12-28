@@ -86,6 +86,21 @@ describe('Calendar silent refresh', () => {
     expect(screen.queryByText('整周')).not.toBeInTheDocument()
   })
 
+  it('joins teachers only when a class number identifies the same teaching class', async () => {
+    const course = { kind: 'week_only', name: '社会实践', weeks: [9] }
+    mockApi.getViewData.mockResolvedValue({ ...schedule(), week_courses: [
+      { ...course, instructor: '甲老师' }, { ...course, instructor: '乙老师' },
+      { ...course, class_number: 'A-01', instructor: '丙老师' },
+      { ...course, class_number: 'A-01', instructor: '丁老师' },
+    ] })
+    await openCalendar()
+    fireEvent.click(screen.getByRole('button', { name: /社会实践.*3 个教学班/ }))
+    expect(screen.getAllByText('未提供班号')).toHaveLength(2)
+    expect(screen.getByText('甲老师')).toBeInTheDocument()
+    expect(screen.getByText('乙老师')).toBeInTheDocument()
+    expect(screen.getByText('丙老师、丁老师')).toBeInTheDocument()
+  })
+
   it('avoids the empty state and separates same-name courses with different codes', async () => {
     mockApi.getViewData.mockResolvedValue({
       ...schedule(), events: [],
