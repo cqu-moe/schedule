@@ -45,7 +45,11 @@ test('lifecycle term: native cron expires teaching classes; only explicit UI res
     await new Promise(resolve => setTimeout(resolve, 61000));
     await app.open('/dashboard');
     await browser.reload();
-    await expect(screen.getByText('教学班已过期，请重新选择教学班。全部公共链接暂时停用。', { exact: true })).toBeVisible();
+    await expect(screen.getByRole('button', `查看课表：${initial.view.source_name}`, { exact: true })).toBeDisabled();
+    const reason = screen.getByText('教学班已过期，重新选择并同步后即可恢复公共链接。', { exact: true });
+    await expect(reason).toBeHidden();
+    await screen.getByRole('group', `${initial.view.source_name}的课表链接`, { exact: true }).click();
+    await expect(reason).toBeVisible();
     await screen.getByRole('link', `重新选择教学班：${initial.view.source_name}`, { exact: true }).click();
     await expect(browser).toHaveURL(new RegExp(`/add\\?reselect=${initial.stored.id}`));
     await screen.getByLabel('搜索课程', { exact: true }).fill('合成电路');
